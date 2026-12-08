@@ -12,14 +12,19 @@ before you start using it. ``pt.validate`` provides functions for this.
 .. code-block:: python
     :caption: DataFrame input validation in a Transformer
 
-    def MyTransformer(pt.Transformer):
+    class MyTransformer(pt.Transformer):
         def transform(self, inp: pd.DataFrame) -> pd.DataFrame:
             # e.g., expects a query frame with query_vec
             pt.validate.query_frame(inp, extra_columns=['query_vec'])
             # raises an error if the specification doesn't match
+            if len(inp) == 0:
+                return inp
+            # ... process inp, preserving its columns ...
 
 Validation also underlies inspection: ``pyterrier.inspect.transformer_inputs()`` will call a transformer with an
-empty DataFrame to see what it expects.
+empty DataFrame to see what it expects. Validate before handling empty inputs so that invalid columns still raise
+an error. For valid empty inputs, return an empty DataFrame with the same output columns as for non-empty inputs;
+``pyterrier.inspect.transformer_outputs()`` uses these columns to infer the transformer's output.
 
 =========================================================  ===============================  =======================
 Function                                                   Must have column(s)              Must NOT have column(s)
@@ -61,14 +66,18 @@ In this case, you can specify multiple possible configurations in a ``with pt.va
 .. code-block:: python
     :caption: Validation with multiple acceptable input specifications
 
-    def MyTransformer(pt.Transformer):
+    class MyTransformer(pt.Transformer):
         def transform(self, inp: pd.DataFrame):
-            # e.g., expects a query frame with query_vec
+            # e.g., accepts queries for retrieval or results with text for re-ranking
             with pt.validate.any(inp) as v:
                 v.query_frame(extra_columns=['query'], mode='retrieve')
                 v.result_frame(extra_columns=['query', 'text'], mode='rerank')
             # raises an error if ALL specifications do not match
             # v.mode is set to the FIRST specification that matches
+            if len(inp) == 0:
+                # This example returns the input columns plus docno, score, and rank.
+                new_columns = [c for c in ['docno', 'score', 'rank'] if c not in inp.columns]
+                return inp.reindex(columns=list(inp.columns) + new_columns)
             if v.mode == 'retrieve':
                 ...
             if v.mode == 'rerank':
