@@ -15,6 +15,7 @@ pyterrier_doc2query # Doc2Query <https://github.com/terrierteam/pyterrier_doc2qu
 # Document Quality <https://github.com/terrierteam/pyterrier-quality>
 flash_retr # FlashRetrieve <https://github.com/seanmacavaney/flash-retr>
 # GenRank <https://github.com/emory-irlab/pyterrier_genrank>
+# IMRNNs <https://github.com/YashSaxena21/IMRNNs/blob/main/docs/pyterrier.md>
 # ir_axioms <https://ir-axioms.webis.de/getting-started/integrations/#pyterrier>
 # OpenNIR <https://opennir.net/>
 pyterrier_pisa # PISA <https://github.com/terrierteam/pyterrier_pisa>
