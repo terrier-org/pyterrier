@@ -60,14 +60,23 @@ def _mean_of_measures(result, measures=None, num_q = None):
         if m in measures:
             measures.remove(m)
     measures_no_mean = set(["num_q", "num_rel", "num_ret", "num_rel_ret", "NumQ", "NumRel", "NumRet", "NumRelRet"])
+    measures_count = {}
     for val in result.values():
         for measure in measures:
             measure_val = val[measure]
-            measures_sum[measure] = measures_sum.get(measure, 0.0) + measure_val
-    if num_q is None:
-        num_q = len(result.values())
+            measures_sum.setdefault(measure, 0.0)
+            measures_count.setdefault(measure, 0)
+            # topics without relevance judgments are NaN, and do not contribute to averages
+            if pd.isna(measure_val):
+                continue
+            measures_sum[measure] += measure_val
+            measures_count[measure] += 1
     for measure, value in measures_sum.items():
-        mean_dict[measure] = value / (1 if measure in measures_no_mean else num_q)
+        count = measures_count[measure] if num_q is None else num_q
+        if count == 0:
+            mean_dict[measure] = float('NaN')
+        else:
+            mean_dict[measure] = value / (1 if measure in measures_no_mean else count)
     return mean_dict
 
 
