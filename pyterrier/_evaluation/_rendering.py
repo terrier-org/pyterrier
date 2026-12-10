@@ -60,15 +60,41 @@ def _mean_of_measures(result, measures=None, num_q = None):
         if m in measures:
             measures.remove(m)
     measures_no_mean = set(["num_q", "num_rel", "num_ret", "num_rel_ret", "NumQ", "NumRel", "NumRet", "NumRelRet"])
+    measures_count = {}
     for val in result.values():
         for measure in measures:
             measure_val = val[measure]
-            measures_sum[measure] = measures_sum.get(measure, 0.0) + measure_val
-    if num_q is None:
-        num_q = len(result.values())
+            measures_sum.setdefault(measure, 0.0)
+            measures_count.setdefault(measure, 0)
+            # topics without relevance judgments are NaN, and do not contribute to averages
+            if pd.isna(measure_val):
+                continue
+            measures_sum[measure] += measure_val
+            measures_count[measure] += 1
     for measure, value in measures_sum.items():
-        mean_dict[measure] = value / (1 if measure in measures_no_mean else num_q)
+        count = measures_count[measure] if num_q is None else num_q
+        if count == 0:
+            mean_dict[measure] = float('NaN')
+        else:
+            mean_dict[measure] = value / (1 if measure in measures_no_mean else count)
     return mean_dict
+
+
+def _multiple_testing_correction(p_values, alpha : float, method : str) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Applies a multiple testing correction to a family of p-values. Undefined (NaN) p-values, such as for the baseline
+    itself or for a system with identical per-query values to the baseline, are not tests, so they are not counted in the
+    family; they are given reject=False and a NaN corrected p-value.
+    """
+    import statsmodels.stats.multitest # type: ignore
+    p_values = np.asarray(p_values, dtype=float)
+    tested = ~np.isnan(p_values)
+    reject = np.zeros(len(p_values), dtype=bool)
+    corrected = np.full(len(p_values), np.nan)
+    if tested.any():
+        reject[tested], corrected[tested], _, _ = statsmodels.stats.multitest.multipletests(
+            p_values[tested], alpha=alpha, method=method)
+    return reject, corrected
 
 
 def _convert_measures(metrics : MEASURES_TYPE) -> Tuple[Sequence[Measure], Dict[Measure,str]]:
@@ -208,39 +234,22 @@ class RenderFromPerQuery():
         
         # multiple testing correction. This adds two new columns for each measure experiencing statistical significance testing        
         if baselines is not None and self.correction is not None:
-            import statsmodels.stats.multitest # type: ignore
             if single:
-                baseline = baselines[0]
                 for pcol in p_col_names:
                     pcol_reject = pcol.replace("p-value", "reject")
                     pcol_corrected = pcol + " corrected"
-                    reject, corrected, _, _ = statsmodels.stats.multitest.multipletests(df[pcol].drop(df.index[baseline]), alpha=self.correction_alpha, method=self.correction)
+                    reject, corrected = _multiple_testing_correction(df[pcol], self.correction_alpha, self.correction)
                     insert_pos : int = df.columns.get_loc(pcol)
-                    # add reject/corrected values for the baseline
-                    reject = np.insert(reject, baseline, False)
-                    corrected = np.insert(corrected, baseline, np.nan)
                     # add extra columns, put place directly after the p-value column
                     df.insert(insert_pos+1, pcol_reject, reject)
                     df.insert(insert_pos+2, pcol_corrected, corrected)
             else:
                 # one family: flatten all (system, baseline, measure) p-values
-                p_values : List[float] = []
-                locations : List[Tuple[int, str]] = []
-                for pcol in p_col_names:
-                    for i, val in enumerate(df[pcol]):
-                        if pd.isna(val):
-                            continue
-                        p_values.append(float(val))
-                        locations.append((i, pcol))
                 n = len(self.systems)
-                reject_cols = {pcol: [False] * n for pcol in p_col_names}
-                corrected_cols = {pcol: [np.nan] * n for pcol in p_col_names}
-                if p_values:
-                    reject, corrected, _, _ = statsmodels.stats.multitest.multipletests(
-                        p_values, alpha=self.correction_alpha, method=self.correction)
-                    for (i, pcol), rej, corr in zip(locations, reject, corrected):
-                        reject_cols[pcol][i] = bool(rej)
-                        corrected_cols[pcol][i] = corr
+                reject, corrected = _multiple_testing_correction(
+                    np.concatenate([df[pcol].to_numpy(dtype=float) for pcol in p_col_names]), self.correction_alpha, self.correction)
+                reject_cols = {pcol: reject[j*n:(j+1)*n] for j, pcol in enumerate(p_col_names)}
+                corrected_cols = {pcol: corrected[j*n:(j+1)*n] for j, pcol in enumerate(p_col_names)}
                 for pcol in reversed(p_col_names):
                     insert_pos = int(df.columns.get_loc(pcol))
                     df.insert(insert_pos+1, pcol.replace("p-value", "reject"), reject_cols[pcol])
