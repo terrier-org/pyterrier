@@ -238,6 +238,7 @@ def Experiment(
     :param correction: Whether any multiple testing correction should be applied. E.g. 'bonferroni', 'holm', 'hs' aka 'holm-sidak'. Default is None.
         Additional columns are added denoting whether the null hypothesis can be rejected, and the corrected p value.
         A single baseline corrects per measurement across systems. Multiple baselines apply correction across baseline comparisons.
+        Undefined p-values (NaN, e.g. for a system with the same per-query values as the baseline) are not counted as tests.
         See `statsmodels.stats.multitest.multipletests() <https://www.statsmodels.org/dev/generated/statsmodels.stats.multitest.multipletests.html#statsmodels.stats.multitest.multipletests>`_
         for more information about available testing correction.
     :param correction_alpha: What alpha value for multiple testing correction. Default is 0.05.

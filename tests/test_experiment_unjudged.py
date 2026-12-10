@@ -1,4 +1,5 @@
-"""CPU-only tests for averages over topics without qrels. No JVM, index, or dataset download."""
+"""CPU-only tests for averages over topics without qrels and for undefined p-values. No JVM, index, or dataset download."""
+import math
 import unittest
 
 import pandas as pd
@@ -43,3 +44,47 @@ class TestExperimentUnjudgedTopics(unittest.TestCase):
         self.assertEqual(0.75, averages["AP"])
         self.assertEqual(2, averages["num_q"])
 
+
+class TestExperimentCorrectionUndefinedPValues(unittest.TestCase):
+
+    # per-query AP of a baseline, a system identical to it (ttest_rel gives a NaN p-value) and two improved systems
+    PER_QUERY = [
+        [0.1, 0.2, 0.3, 0.2, 0.1, 0.4, 0.3, 0.2, 0.1, 0.2],
+        [0.1, 0.2, 0.3, 0.2, 0.1, 0.4, 0.3, 0.2, 0.1, 0.2],
+        [0.3, 0.4, 0.3, 0.5, 0.2, 0.6, 0.5, 0.4, 0.1, 0.3],
+        [0.2, 0.1, 0.4, 0.3, 0.2, 0.4, 0.5, 0.2, 0.3, 0.2],
+    ]
+
+    def _render(self, baseline, method):
+        from scipy import stats
+        from pyterrier._evaluation._rendering import RenderFromPerQuery
+        names = ["base", "same", "better", "other"]
+        r = RenderFromPerQuery(names, baseline=baseline, test_fn=stats.ttest_rel, correction=method)
+        for sysid, values in enumerate(self.PER_QUERY):
+            r.add_metrics(sysid, {"q%d" % q: {"AP": v} for q, v in enumerate(values)}, 0.0)
+        return r.averages()
+
+    def test_single_baseline_excludes_undefined_p_values(self):
+        from scipy import stats
+        from statsmodels.stats.multitest import multipletests
+        raw = [stats.ttest_rel(self.PER_QUERY[i], self.PER_QUERY[0])[1] for i in (2, 3)]
+        self.assertTrue(math.isnan(stats.ttest_rel(self.PER_QUERY[1], self.PER_QUERY[0])[1]))
+        for method in ["holm", "bonferroni", "fdr_bh", "hommel"]:
+            with self.subTest(method=method):
+                df = self._render(0, method)
+                exp_reject, exp_corrected, _, _ = multipletests(raw, method=method)
+                self.assertEqual([False, False] + list(exp_reject), df["AP reject"].tolist())
+                self.assertTrue(df["AP p-value corrected"].iloc[:2].isna().all())
+                self.assertEqual(list(exp_corrected), df["AP p-value corrected"].iloc[2:].tolist())
+
+    def test_multiple_baselines_excludes_undefined_p_values(self):
+        from scipy import stats
+        from statsmodels.stats.multitest import multipletests
+        # vs base: same is undefined; vs same: base is undefined, better and other repeat the base comparisons
+        raw = [stats.ttest_rel(self.PER_QUERY[i], self.PER_QUERY[0])[1] for i in (2, 3)] * 2
+        df = self._render([0, 1], "holm")
+        _, exp_corrected, _, _ = multipletests(raw, method="holm")
+        self.assertEqual(list(exp_corrected[:2]), df["AP p-value (vs base) corrected"].iloc[2:].tolist())
+        self.assertEqual(list(exp_corrected[2:]), df["AP p-value (vs same) corrected"].iloc[2:].tolist())
+        self.assertTrue(df["AP p-value (vs base) corrected"].iloc[:2].isna().all())
+        self.assertTrue(df["AP p-value (vs same) corrected"].iloc[:2].isna().all())
