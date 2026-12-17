@@ -1,13 +1,18 @@
-from .base import BaseTestCase
+from unittest import TestCase
 import pandas as pd
 import pyterrier as pt
 
-class TestModel(BaseTestCase):
+class TestModel(TestCase):
 
     def test_empty(self):
         df = pt.new.empty_Q()
         self.assertTrue("qid" in df.columns)
         self.assertTrue("query" in df.columns)
+
+    def test_newR_empty(self):
+        df = pt.new.ranked_documents([])
+        self.assertTrue(df.empty)
+        self.assertEqual(["qid", "query", "docno", "rank", "score"], list(df.columns))
 
     def test_newR1(self):
         df = pt.new.ranked_documents([[1]])

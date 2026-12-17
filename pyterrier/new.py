@@ -51,7 +51,7 @@ def empty_R() -> pd.DataFrame:
     """
         Returns an empty dataframe with columns `["qid", "query", "docno", "rank", "score"]`.
     """
-    return pd.DataFrame([[]], columns=["qid", "query", "docno", "rank", "score"])
+    return pd.DataFrame(columns=["qid", "query", "docno", "rank", "score"])
 
 def ranked_documents(
         scores : Sequence[Sequence[float]], 
