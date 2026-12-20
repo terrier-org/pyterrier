@@ -311,6 +311,65 @@ class TestOperators(BaseTestCase):
         self.assertEqual("d1", row2["docno"])
         self.assertEqual(4.9-0.0001, row2["score"])
 
+    def test_concatenate_disjoint_and_empty_queries(self):
+        # q1 in both, q2 only in right, q3 only in left
+        left = pt.Transformer.from_df(
+            pd.DataFrame(
+                [["q1", "d1", 4.0, 0], ["q3", "d4", 5.0, 0]],
+                columns=["qid", "docno", "score", "rank"],
+            ),
+            uniform=True,
+        )
+        right = pt.Transformer.from_df(
+            pd.DataFrame(
+                [
+                    ["q1", "d1", 9.0, 0],
+                    ["q1", "d2", 8.0, 1],
+                    ["q2", "d3", 7.0, 0],
+                    ["q2", "d5", 5.0, 1],
+                ],
+                columns=["qid", "docno", "score", "rank"],
+            ),
+            uniform=True,
+        )
+
+        rtr = (left ^ right).transform(None)
+        self.assertEqual(["q1", "q2", "q3"], sorted(rtr["qid"].unique().tolist()))
+
+        q1 = rtr[rtr["qid"] == "q1"].sort_values("rank")
+        self.assertEqual(["d1", "d2"], q1["docno"].tolist())
+        self.assertAlmostEqual(4.0, q1.iloc[0]["score"])
+        self.assertAlmostEqual(4.0 - 0.0001, q1.iloc[1]["score"])
+
+        q2 = rtr[rtr["qid"] == "q2"].sort_values("rank")
+        self.assertEqual(["d3", "d5"], q2["docno"].tolist())
+        self.assertEqual([0, 1], q2["rank"].tolist())
+        self.assertAlmostEqual(7.0, q2.iloc[0]["score"])
+        self.assertAlmostEqual(5.0, q2.iloc[1]["score"])
+
+        q3 = rtr[rtr["qid"] == "q3"].sort_values("rank")
+        self.assertEqual(["d4"], q3["docno"].tolist())
+        self.assertAlmostEqual(5.0, q3.iloc[0]["score"])
+
+        # empty left should fall back to right without dropping results
+        empty = pt.Transformer.from_df(
+            pd.DataFrame(columns=["qid", "docno", "score", "rank"]),
+            uniform=True,
+        )
+        rtr_empty_left = (empty ^ right).transform(None)
+        self.assertEqual(len(right.transform(None)), len(rtr_empty_left))
+        self.assertEqual(["q1", "q2"], sorted(rtr_empty_left["qid"].unique().tolist()))
+        self.assertTrue(pd.api.types.is_numeric_dtype(rtr_empty_left["score"]))
+
+        # empty right should preserve left
+        rtr_empty_right = (left ^ empty).transform(None)
+        self.assertEqual(len(left.transform(None)), len(rtr_empty_right))
+        self.assertEqual(["q1", "q3"], sorted(rtr_empty_right["qid"].unique().tolist()))
+
+        # both empty should return empty DataFrame
+        rtr_both_empty = (empty ^ empty).transform(None)
+        self.assertEqual(0, len(rtr_both_empty))
+
 
     def test_plus_multi_rewrite(self):
         mock1 = pt.Transformer.from_df(pd.DataFrame([["q1", "doc1", 5]], columns=["qid", "docno", "score"]), uniform=True)
