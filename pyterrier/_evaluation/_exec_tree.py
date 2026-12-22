@@ -296,6 +296,7 @@ def tree_execution(renderer : RenderFromPerQuery,
         return
 
     tree: TransformerRadixTree = TransformerRadixTree()
+    # Build the tree only for systems still needing execution, retaining each original sysid.
     for (sysid, _), system in zip(pending, decompose_pipelines([s for _, s in pending])):
         tree.insert(tuple(system), sysid)
     
@@ -351,6 +352,7 @@ def tree_execution(renderer : RenderFromPerQuery,
         system_times: dict[int, float] | None = None,
     ) -> Callable:
         def callback(res: pd.DataFrame, sysid: int, cum_time: float):
+            # Only systems with a configured save destination need their results written.
             if sysid in save_files:
                 save_file = save_files[sysid]
                 if not os.path.exists(save_file):
