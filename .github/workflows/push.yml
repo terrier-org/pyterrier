@@ -8,6 +8,9 @@ on:
     branches: [ master ]
   pull_request: {}
 
+permissions:
+  contents: read
+
 jobs:
   prepare-java:
     runs-on: ubuntu-latest
