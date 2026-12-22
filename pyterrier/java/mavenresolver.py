@@ -1,3 +1,4 @@
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import timezone
 from email.utils import parsedate_to_datetime
@@ -15,6 +16,7 @@ from warnings import warn
 from xml.parsers.expat import ExpatError
 from xml.dom import minidom
 import zipfile
+from typing import Any
 
 from packaging.version import Version
 import pyterrier as pt
@@ -48,18 +50,18 @@ def online_mode() -> OnlineMode:
     return OnlineMode.UNSET
 
 
-def offline(is_offline: bool = True):
+def offline(is_offline: bool = True) -> None:
     """Enable or disable offline mode."""
     global _online_mode
     _online_mode = OnlineMode.OFFLINE if is_offline else OnlineMode.ONLINE
 
 
-def online(is_online: bool = True):
+def online(is_online: bool = True) -> None:
     """Enable or disable online mode."""
     offline(not is_online)
 
 
-def set_update_policy(policy: str):
+def set_update_policy(policy: str) -> None:
     """Set metadata update policy to ``daily``, ``weekly``, or ``never``."""
     if policy not in _POLICY_SECONDS:
         raise ValueError(f'Invalid Maven update policy: {policy!r}')
@@ -67,13 +69,13 @@ def set_update_policy(policy: str):
     _update_policy = policy
 
 
-def refresh():
+def refresh() -> None:
     """Request a metadata recheck on subsequent resolutions, subject to cooldown."""
     global _refresh_requested_at
     _refresh_requested_at = time.time()
 
 
-def _policy():
+def _policy() -> str:
     policy = _update_policy or os.environ.get('PYTERRIER_MAVEN_UPDATE_POLICY', 'daily').lower()
     if policy not in _POLICY_SECONDS:
         raise ValueError(f'Invalid Maven update policy: {policy!r}')
@@ -81,7 +83,7 @@ def _policy():
 
 
 @contextmanager
-def _lock(path):
+def _lock(path: str | Path) -> Iterator[None]:
     """Lock a persistent sidecar file; all cooperating processes must use this lock."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,11 +112,11 @@ def _lock(path):
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
-def _metadata_path(org, package):
+def _metadata_path(org: str, package: str) -> Path:
     return Path(pt.io.pyterrier_home()) / 'maven-metadata' / org / f'{package}.json'
 
 
-def _read_metadata(path):
+def _read_metadata(path: Path) -> dict[str, Any]:
     try:
         with path.open(encoding='utf8') as f:
             data = json.load(f)
@@ -134,12 +136,16 @@ def _read_metadata(path):
         return {}
 
 
-def _write_metadata(path, data):
+def _write_metadata(path: Path, data: dict[str, Any]) -> None:
     with pt.io.finalized_open(str(path), 't') as f:
         json.dump(data, f)
 
 
-def _retry_after(headers, now):
+def _retry_after(headers: Mapping[str, str], now: float) -> float:
+    """Convert a Retry-After response header to an absolute cooldown timestamp.
+
+    Called after an HTTP request returns status 429, before the cooldown is cached.
+    """
     value = headers.get('Retry-After', '')
     try:
         return now + max(0, int(value))
@@ -153,7 +159,10 @@ def _retry_after(headers, now):
             return now + 60
 
 
-def _artifact_cooldown(org, package, retry_headers=None):
+def _artifact_cooldown(
+    org: str, package: str, retry_headers: Mapping[str, str] | None = None
+) -> float:
+    """Read or persist the package's Maven rate-limit cooldown."""
     path = _metadata_path(org.replace('/', '.'), package)
     with _lock(str(path) + '.lock'):
         data = _read_metadata(path)
@@ -164,7 +173,7 @@ def _artifact_cooldown(org, package, retry_headers=None):
         return data.get('cooldown_until', 0)
 
 
-def _local_or_raise(org, package, reason, artifact):
+def _local_or_raise(org: str, package: str, reason: str, artifact: str) -> str:
     version = latest_local_version_num(package, org, artifact)
     if version is None:
         raise ValueError(f'Cannot resolve {org}:{package}: {reason}; no local JAR available')
@@ -172,8 +181,8 @@ def _local_or_raise(org, package, reason, artifact):
     return version
 
 
-def latest_version_num(orgName, packageName, artifact='jar'):
-    """Resolve the latest release, caching Maven metadata according to the update policy."""
+def latest_version_num(orgName: str, packageName: str, artifact: str = 'jar') -> str:
+    """Resolve and cache the latest Maven release version under the configured policies."""
     org = orgName.replace('/', '.')
     if 'com.github' in org:
         return '-SNAPSHOT'
@@ -230,7 +239,9 @@ def latest_version_num(orgName, packageName, artifact='jar'):
         return data['latest']
 
 
-def latest_local_version_num(packageName, orgName=None, artifact=None):
+def latest_local_version_num(
+    packageName: str, orgName: str | None = None, artifact: str | None = None
+) -> str | None:
     """Return the newest numbered locally downloaded artifact for a package."""
     versions = []
     extension = 'pom' if artifact == 'pom' else 'jar'
@@ -255,7 +266,9 @@ class MavenDownloadError(ValueError):
     """A Maven artifact could not be downloaded."""
 
 
-def resolve_latest_jar(orgName, packageName, artifact='jar'):
+def resolve_latest_jar(
+    orgName: str, packageName: str, artifact: str = 'jar'
+) -> tuple[str, str]:
     """Resolve and download an artifact, falling back locally on download failure."""
     version = latest_version_num(orgName, packageName, artifact)
     try:
@@ -268,7 +281,15 @@ def resolve_latest_jar(orgName, packageName, artifact='jar'):
         return local_version, get_package_jar(orgName, packageName, local_version, artifact=artifact)
 
 
-def get_package_jar(orgName, packageName, version, file_path=None, artifact="jar", force_download=False):
+def get_package_jar(
+    orgName: str,
+    packageName: str,
+    version: str,
+    file_path: str | os.PathLike[str] | None = None,
+    artifact: str = "jar",
+    force_download: bool = False,
+) -> str:
+    """Return a local artifact, downloading and validating it if needed."""
     if file_path is None:
         file_path = pt.io.pyterrier_home()
     org = orgName.replace('.', '/')
