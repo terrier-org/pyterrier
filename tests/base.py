@@ -2,6 +2,9 @@ import unittest
 import os
 import tempfile
 import shutil
+import sys
+from importlib.metadata import version
+from packaging.version import Version
 import pyterrier as pt
 import pytest
 
@@ -46,3 +49,7 @@ def ensure_deprecated(func):
     return wrapper
 
 parallel_test = unittest.skipIf(os.environ.get("PARALLEL_TESTING") is None, "Parallel test disabled, enable with PARALLEL_TESTING=1")
+dill_python_315_test = unittest.skipIf(
+    sys.version_info >= (3, 15) and Version(version("dill")) <= Version("0.4.1"),
+    "dill <= 0.4.1 is incompatible with Python >= 3.15 (https://github.com/uqfoundation/dill/issues/753)",
+)

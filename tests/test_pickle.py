@@ -1,4 +1,4 @@
-from .base import TempDirTestCase
+from .base import TempDirTestCase, dill_python_315_test
 import pandas as pd
 import pickle
 import pyterrier as pt
@@ -73,10 +73,12 @@ class TestPickle(TempDirTestCase):
     #     import dill
     #     self._br(dill, wmodel=lambda keyFreq, posting, entryStats, collStats: posting.getFrequency())
 
+    @dill_python_315_test
     def test_br_pickle_callback(self):
         import pickle
         self._br(pickle, wmodel=lambda keyFreq, posting, entryStats, collStats: posting.getFrequency())
 
+    @dill_python_315_test
     def test_br_joblib_callback(self):
         import joblib
         self._fix_joblib()
