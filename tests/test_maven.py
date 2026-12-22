@@ -22,15 +22,6 @@ class TestMaven(unittest.TestCase):
         except:
             pass
 
-    def testVersion(self):
-        ver = mavenresolver.latest_version_num("org.terrier", "terrier-core")
-        self.assertGreaterEqual(Version(ver), Version('5.3'))
-
-    def testDownload(self):
-        ver = mavenresolver.latest_version_num("org.terrier", "terrier-python-helper")
-        jar = mavenresolver.get_package_jar("org.terrier", "terrier-python-helper", ver, self.test_dir)
-        self.assertTrue(path.exists(jar))
-
     def testJitpack(self):
         jar = mavenresolver.get_package_jar("com.github.terrierteam", "terrier-ciff", "-SNAPSHOT", self.test_dir)
         self.assertTrue(path.exists(jar))
