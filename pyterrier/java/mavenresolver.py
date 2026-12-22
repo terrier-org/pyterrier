@@ -1,6 +1,7 @@
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import timezone
+from email.message import Message
 from email.utils import parsedate_to_datetime
 from enum import Enum
 import errno
@@ -16,7 +17,7 @@ from warnings import warn
 from xml.parsers.expat import ExpatError
 from xml.dom import minidom
 import zipfile
-from typing import Any
+from typing import Any, TextIO, cast
 
 from packaging.version import Version
 import pyterrier as pt
@@ -93,7 +94,7 @@ def _lock(path: str | Path) -> Iterator[None]:
             while True:
                 try:
                     lock.seek(0)
-                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
                     break
                 except OSError as exc:
                     if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
@@ -107,7 +108,7 @@ def _lock(path: str | Path) -> Iterator[None]:
         finally:
             if os.name == 'nt':
                 lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
             else:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
@@ -138,10 +139,10 @@ def _read_metadata(path: Path) -> dict[str, Any]:
 
 def _write_metadata(path: Path, data: dict[str, Any]) -> None:
     with pt.io.finalized_open(str(path), 't') as f:
-        json.dump(data, f)
+        json.dump(data, cast(TextIO, f))
 
 
-def _retry_after(headers: Mapping[str, str], now: float) -> float:
+def _retry_after(headers: Mapping[str, str] | Message, now: float) -> float:
     """Convert a Retry-After response header to an absolute cooldown timestamp.
 
     Called after an HTTP request returns status 429, before the cooldown is cached.
@@ -160,7 +161,7 @@ def _retry_after(headers: Mapping[str, str], now: float) -> float:
 
 
 def _artifact_cooldown(
-    org: str, package: str, retry_headers: Mapping[str, str] | None = None
+    org: str, package: str, retry_headers: Mapping[str, str] | Message | None = None
 ) -> float:
     """Read or persist the package's Maven rate-limit cooldown."""
     path = _metadata_path(org.replace('/', '.'), package)
@@ -217,9 +218,10 @@ def latest_version_num(orgName: str, packageName: str, artifact: str = 'jar') ->
                 with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
                     xml = minidom.parseString(response.read())
                     nodes = xml.getElementsByTagName('latest')
-                    if not nodes or not nodes[0].firstChild or not nodes[0].firstChild.nodeValue.strip():
+                    child = cast(Any, nodes[0].firstChild) if nodes else None
+                    if not child or not child.nodeValue.strip():
                         raise ValueError(f'Missing latest version in {url}')
-                    data = {'latest': nodes[0].firstChild.nodeValue.strip(), 'checked_at': time.time()}
+                    data = {'latest': child.nodeValue.strip(), 'checked_at': time.time()}
                     for field, header in [('etag', 'ETag'), ('last_modified', 'Last-Modified')]:
                         if response.headers.get(header):
                             data[field] = response.headers[header]
@@ -249,7 +251,10 @@ def latest_local_version_num(
     if orgName:
         repo = Path.home() / '.m2' / 'repository' / orgName.replace('.', '/') / packageName
         paths.extend(repo.glob(f'*/{packageName}-*.{extension}'))
-    suffix = {'jar': '', 'pom': '', 'jar-with-dependencies': '-jar-with-dependencies', 'fatjar': '-fatjar'}.get(artifact)
+    suffix = (
+        {'jar': '', 'pom': '', 'jar-with-dependencies': '-jar-with-dependencies', 'fatjar': '-fatjar'}.get(artifact)
+        if artifact is not None else None
+    )
     if suffix is None:
         suffix_pattern = r'(?:-jar-with-dependencies|-fatjar)?'
     else:
