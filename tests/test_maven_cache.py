@@ -18,6 +18,7 @@ from pyterrier.java import mavenresolver as maven
 def isolated_cache(tmp_path, monkeypatch):
     monkeypatch.setenv('PYTERRIER_HOME', str(tmp_path / 'cache'))
     monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('USERPROFILE', str(tmp_path))
     monkeypatch.delenv('PYTERRIER_MAVEN_OFFLINE', raising=False)
     monkeypatch.delenv('PYTERRIER_MAVEN_UPDATE_POLICY', raising=False)
     monkeypatch.setattr(maven, '_online_mode', maven.OnlineMode.UNSET)
