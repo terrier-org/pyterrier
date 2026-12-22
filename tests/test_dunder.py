@@ -1,10 +1,11 @@
 import unittest
 import pyterrier as pt
 import tempfile
-from .base import TempDirTestCase
+from .base import TempDirTestCase, dill_python_315_test
 
 class TestDunder(TempDirTestCase):
 
+    @dill_python_315_test
     def test_callable_wmodel_dunders(self):
         testPosting = pt.java.autoclass("org.terrier.structures.postings.BasicPostingImpl")(0,1)
 
