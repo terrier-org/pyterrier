@@ -139,7 +139,7 @@ def _read_metadata(path: Path) -> dict[str, Any]:
 
 def _write_metadata(path: Path, data: dict[str, Any]) -> None:
     with pt.io.finalized_open(str(path), 't') as f:
-        json.dump(data, cast(TextIO, f))
+        json.dump(data, cast(TextIO, f))  # noqa: PT100 (this is typing.cast, not jnius.cast)
 
 
 def _retry_after(headers: Mapping[str, str] | Message, now: float) -> float:
@@ -218,7 +218,7 @@ def latest_version_num(orgName: str, packageName: str, artifact: str = 'jar') ->
                 with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
                     xml = minidom.parseString(response.read())
                     nodes = xml.getElementsByTagName('latest')
-                    child = cast(Any, nodes[0].firstChild) if nodes else None
+                    child = cast(Any, nodes[0].firstChild) if nodes else None  # noqa: PT100 (this is typing.cast, not jnius.cast)
                     if not child or not child.nodeValue.strip():
                         raise ValueError(f'Missing latest version in {url}')
                     data = {'latest': child.nodeValue.strip(), 'checked_at': time.time()}
