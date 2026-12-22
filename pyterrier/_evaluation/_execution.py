@@ -182,7 +182,8 @@ def _run_and_evaluate(
         #transformer, evaluate all queries at once
 
         starttime = timer()
-        res = system.transform(topics)
+        # .copy() so that a transformer that mutates its input cannot corrupt the frame used by the other systems
+        res = system.transform(topics.copy())
         endtime = timer()
         runtime =  float(endtime - starttime) * 1000.
 
@@ -215,7 +216,7 @@ def _run_and_evaluate(
         remaining_qrel_qids = set(qrels.query_id)
         try:
             batch_topics : pd.DataFrame
-            for i, (res, batch_topics) in enumerate( system.transform_gen(topics, batch_size=batch_size, output_topics=True)):
+            for i, (res, batch_topics) in enumerate( system.transform_gen(topics.copy(), batch_size=batch_size, output_topics=True)):
                 if len(res) == 0:
                     raise ValueError("batch of %d topics, but no results received in batch %d from %s" % (len(batch_topics), i, str(system) ) )
                 endtime = timer()
