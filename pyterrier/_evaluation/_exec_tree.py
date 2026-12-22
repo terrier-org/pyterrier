@@ -274,6 +274,8 @@ def tree_execution(renderer : RenderFromPerQuery,
     all_topic_qids = topics["qid"].values
     save_files: dict[int, str] = {}
     pending = []
+    # This loop ensures we the radix execution tree only from systems that still need to run (cached results have already been loaded). 
+    # It pairs each decomposed pipeline with its original sysid, so results continue to be attributed to the correct system in the renderer.
     for sysid, system in enumerate(retr_systems):
         if save_dir is not None:
             save_file = _save_file_path(save_dir, names[sysid], save_format)
@@ -293,6 +295,7 @@ def tree_execution(renderer : RenderFromPerQuery,
         pending.append((sysid, system))
 
     if not pending:
+        # all systems already evaluated from existing save_files, renderer contains their metrics
         return
 
     tree: TransformerRadixTree = TransformerRadixTree()
