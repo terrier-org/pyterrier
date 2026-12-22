@@ -9,7 +9,57 @@ on:
   pull_request: {}
 
 jobs:
+  prepare-java:
+    runs-on: ubuntu-latest
+    env:
+      PYTERRIER_HOME: ${{ github.workspace }}/java-deps
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+
+      - name: Setup java
+        uses: actions/setup-java@v6
+        with:
+          java-version: 11
+          distribution: 'zulu'
+
+      - name: Set dependency cache date
+        id: cache-date
+        run: echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v5
+        id: java-cache
+        with:
+          path: java-deps
+          key: >-
+            pt-java-v1-${{ steps.cache-date.outputs.date }}-${{
+            hashFiles(
+            'pyterrier/terrier/java.py',
+            'pyterrier/java/mavenresolver.py') }}
+
+      - name: Install PyTerrier
+        if: steps.java-cache.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install --timeout=120 '.[java]'
+
+      - name: Fetch Java dependencies
+        if: steps.java-cache.outputs.cache-hit != 'true'
+        run: python -c "import pyterrier as pt; pt.java.init()"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terrier-jars
+          path: java-deps/*.jar
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: prepare-java
     
     strategy:
       matrix:
@@ -21,6 +71,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       runtag: ${{ matrix.os }}-Py${{ matrix.python-version }}-JDK${{ matrix.java }}
+      PYTERRIER_HOME: ${{ github.workspace }}/pt-home
     steps:
 
     - name: Setup dependencies for xgBoost on macOs-latest
@@ -29,6 +80,11 @@ jobs:
         brew install libomp
 
     - uses: actions/checkout@v7
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: terrier-jars
+        path: pt-home
     
     - name: Set up Python ${{ matrix.python-version }}
       if: matrix.os != 'self-hosted'
