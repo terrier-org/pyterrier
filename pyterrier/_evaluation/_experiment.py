@@ -224,6 +224,7 @@ def Experiment(
     :param save_format: How are result being saved. Defaults to 'trec', which uses ``pt.io.read_results()`` and ``pt.io.write_results()`` for saving system outputs. 
         If TREC results format is insufficient, set ``save_format=pickle``. Alternatively, a tuple of read and write function can be specified, for instance, 
         ``save_format=(pandas.from_csv, pandas.DataFrame.to_csv)``, or even ``save_format=(pandas.from_parquet, pandas.DataFrame.to_parquet)``.
+        When executing transformers in batches with ``save_dir``, only the TREC format is supported.
     :param dataframe: If True return results as a dataframe, else as a dictionary of dictionaries. Default=True.
     :param baseline: If set, calculate the number of queries improved, degraded and the statistical
         significance (paired t-test p value) for each measure against the specified system(s).
@@ -247,7 +248,8 @@ def Experiment(
         Default is None, which is no rounding.
     :param plan: Whether to execute the experiment using a 'linear' or 'tree' execution plan. The linear plan executes each system sequentially, 
         but does not allow for reuse of execution results between different systems. The tree plan identifies common prefixes between pipelines, 
-        and executes each unique prefix only once, allowing for more faster experiments. Default is 'linear'.
+        and executes each unique prefix only once, allowing for faster experiments. Saved results can be used with either plan.
+        Default is 'linear'.
     :param verbose: If True, progress is shown as systems (or systems*batches if batch_size is set) are executed. Default is False, except when ``plan='tree'`` in a notebook, 
         in which case a the tree-execution plan is shown by default.
     :param validate: If set to value other than 'ignore', each transformer is validated against the topics dataframe, to ensure that it produces the expected output columns.
@@ -361,9 +363,6 @@ def Experiment(
 
     # validate save_dir and resulting filenames
     if save_dir is not None:
-        if plan == 'tree':
-            raise ValueError("save_dir is not yet supported for tree execution plan")
-
         if not os.path.exists(save_dir):
             raise ValueError("save_dir %s does not exist" % save_dir)
         if not os.path.isdir(save_dir):
@@ -397,9 +396,6 @@ def Experiment(
         return 'google.colab' in sys.modules or pt.utils._get_notebook() is not None
     
     if plan == 'tree':
-        if save_dir is not None:
-            assert False
-        
         # for tree execution, default verbose to 'notebook' when in a notebook, else 'terminal'
         tverbose : Literal['terminal', 'notebook', False]
         if verbose == 'auto' or verbose is True:
