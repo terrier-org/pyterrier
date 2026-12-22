@@ -424,9 +424,9 @@ def Experiment(
         new_agg = renderer.averages(dataframe=True, mrt_needed=mrt_needed)
         new_pq = renderer.perquery(dataframe=True)
 
-        # preserve rows for runs that exist in save_dir but are not part of the current experiment
+        # Retain other runs as text so identifiers like "01" and "NA" survive the round trip.
         if os.path.exists(aggregated_path):
-            old_agg = pd.read_csv(aggregated_path)
+            old_agg = pd.read_csv(aggregated_path, dtype=str, na_filter=False)
             old_cols = set(old_agg.columns)
             new_cols = set(new_agg.columns)
             if old_cols != new_cols:
@@ -442,7 +442,7 @@ def Experiment(
                 new_agg = pd.concat([new_agg, old_agg], ignore_index=True)
 
         if os.path.exists(perquery_path):
-            old_pq = pd.read_csv(perquery_path)
+            old_pq = pd.read_csv(perquery_path, dtype=str, na_filter=False)
             old_pq = old_pq[~old_pq["name"].isin(current_names_set)]
             if not old_pq.empty:
                 new_pq = pd.concat([new_pq, old_pq], ignore_index=True)
