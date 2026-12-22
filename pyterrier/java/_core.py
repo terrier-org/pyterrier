@@ -260,8 +260,9 @@ def add_jar(jar_path):
 @before_init
 def add_package(org_name : str, package_name : str, version : str | None = None, file_type : str = 'jar'):
     if version is None or version == 'snapshot':
-        version = mavenresolver.latest_version_num(org_name, package_name)
-    file_name = mavenresolver.get_package_jar(org_name, package_name, version, artifact=file_type)
+        _, file_name = mavenresolver.resolve_latest_jar(org_name, package_name, artifact=file_type)
+    else:
+        file_name = mavenresolver.get_package_jar(org_name, package_name, version, artifact=file_type)
     add_jar(file_name)
 
 

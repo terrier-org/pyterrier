@@ -484,8 +484,7 @@ def pyterrier_home() -> str:
         home = os.environ["PYTERRIER_HOME"]
     else:
         home = os.path.expanduser('~/.pyterrier')
-    if not os.path.exists(home):
-        os.makedirs(home)
+    os.makedirs(home, exist_ok=True)
     return home
 
 

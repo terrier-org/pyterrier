@@ -53,6 +53,30 @@ overrirde the java home path:
 .. autofunction:: pyterrier.java.add_option
 .. autofunction:: pyterrier.java.set_log_level
 
+Maven downloads and offline use
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+PyTerrier caches Maven release metadata under ``PYTERRIER_HOME/maven-metadata``
+(``~/.pyterrier`` by default) for 24 hours to reduce HTTP requests to Maven. 
+To change the policy, set ``PYTERRIER_MAVEN_UPDATE_POLICY`` environment variable 
+to ``daily``(the default), ``weekly``, or ``never``, or call 
+``pt.java.mavenresolver.set_update_policy("weekly")`` before ``pt.java.init()`` runs. 
+With ``never``, cached metadata or locally downloaded artifacts are used without
+checking Maven. ``pt.java.mavenresolver.refresh()`` requests a recheck on the
+next resolution, even under ``never``; any retry cooldowns returned by Maven still apply.
+
+Set ``PYTERRIER_MAVEN_OFFLINE=true`` or call ``pt.java.mavenresolver.offline()``
+to avoid network access entirely. Offline resolution uses the newest locally
+available numbered artifact in PyTerrier's home or the local Maven repository.
+When Maven is unavailable or rate-limits a request, PyTerrier warns and uses a
+local artifact if available; otherwise resolution fails. Local fallback does not
+guarantee compatibility between independently versioned artifacts.
+
+Downloads and metadata updates use per-file advisory locks and atomic
+replacement. On shared filesystems, all workers must share the same cache and
+the filesystem must support cross-node advisory locks and atomic rename; check
+these guarantees with your HPC administrator. Lock files are retained for reuse.
+
 Terrier Configuration
 ~~~~~~~~~~~~~~~~~~~~~
 
