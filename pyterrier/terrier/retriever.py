@@ -952,7 +952,7 @@ class FeaturesRetriever(Retriever):
                 if len(row.query_toks) == 0:
                     warn(
                         "Skipping empty query_toks for qid %s" % qid)
-                    return []
+                    continue
                 srq.setControl("terrierql", "off")
                 srq.setControl("parsecontrols", "off")
                 srq.setControl("parseql", "off")
