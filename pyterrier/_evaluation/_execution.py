@@ -68,6 +68,69 @@ def _validate_R_is_res(df : pd.DataFrame):
                         (str(found), str(unfound)))
 
 
+def _save_file_path(save_dir: str, name: str, save_format: SAVEFORMAT_TYPE) -> str:
+    """Build the system's result filename using the extension for its save format."""
+    if save_format == 'trec':
+        ext = 'res.gz'
+    elif isinstance(save_format, types.ModuleType):
+        ext = 'mod'
+    elif isinstance(save_format, tuple):
+        ext = 'custom'
+    else:
+        raise ValueError("Unrecognised save_mode %s" % str(save_format))
+    return os.path.join(save_dir, "%s.%s" % (name, ext))
+
+
+def _prepare_save_file(save_file: str, save_mode: SAVEMODE_TYPE | None,
+                       save_format: SAVEFORMAT_TYPE, *, remove_on_overwrite: bool = True) -> pd.DataFrame | None:
+    """Apply the existing-file policy, returning saved results only when reusing.
+
+    Removal can be deferred until writing so that unexecuted tree branches retain their files.
+    """
+    if not os.path.exists(save_file):
+        return None
+    if save_mode == 'reuse':
+        if save_format == 'trec':
+            return pt.io.read_results(save_file)
+        if isinstance(save_format, types.ModuleType):
+            with pt.io.autoopen(save_file, 'rb') as fin:
+                return save_format.load(fin)
+        if isinstance(save_format, tuple) and len(save_format) == 2:
+            with pt.io.autoopen(save_file, 'rb') as fin:
+                return save_format[0](fin)
+        raise ValueError("Unknown save_format %s" % str(save_format))
+    if save_mode == 'overwrite':
+        if remove_on_overwrite:
+            os.remove(save_file)
+    elif save_mode == 'warn':
+        warn(("save_dir is set, but the file '%s' already exists. If you are aware of are happy to reuse this " % save_file)+
+             "file to speed up evaluation, set save_mode='reuse'; if you want to overwrite it, set save_mode='overwrite'."+
+             " To make this condition an error, use save_mode='error'.")
+    elif save_mode == 'error':
+        raise ValueError(("save_dir is set, but the file '%s' already exists. If you are aware of are happy to reuse this " % save_file)+
+                         "file to speed up evaluation, set save_mode='reuse'; if you want to overwrite it, set save_mode='overwrite'."+
+                         "To make this condition a warning, use save_mode='warn'.")
+    else:
+        raise ValueError("Unknown save_mode argument '%s', valid options are 'error', 'warn', 'reuse' or 'overwrite'." % save_mode)
+    return None
+
+
+def _write_save_file(res: pd.DataFrame, save_file: str, save_format: SAVEFORMAT_TYPE,
+                     append: bool = False) -> None:
+    """Write system results in the configured format, optionally appending TREC batches."""
+    if save_format == 'trec':
+        _validate_R_is_res(res)
+        pt.io.write_results(res, save_file, append=append)
+    elif isinstance(save_format, types.ModuleType):
+        with pt.io.autoopen(save_file, 'wb') as fout:
+            save_format.dump(res, fout)
+    elif isinstance(save_format, tuple) and len(save_format) == 2:
+        with pt.io.autoopen(save_file, 'wb') as fout:
+            save_format[1](res, fout)
+    else:
+        raise ValueError("Unknown save_format %s" % str(save_format))
+
+
 def _run_and_evaluate(
         system : SYSTEM_OR_RESULTS_TYPE,
         topics : pd.DataFrame | None,
@@ -81,8 +144,6 @@ def _run_and_evaluate(
         batch_size : int | None = None,
         backfill_qids : Sequence[str] | None = None):
 
-    from ..io import read_results, write_results
-
     if pbar is None:
         pbar = pt.tqdm(disable=True)
 
@@ -91,30 +152,10 @@ def _run_and_evaluate(
     from timeit import default_timer as timer
     runtime : float = 0.
     num_q = qrels['query_id'].nunique()
-    if save_file is not None and os.path.exists(save_file):
-        if save_mode == 'reuse':
-            if save_format == 'trec':
-                system = read_results(save_file)
-            elif isinstance(save_format, types.ModuleType):
-                with pt.io.autoopen(save_file, 'rb') as fin:
-                    system = save_format.load(fin)
-            elif isinstance(save_format, tuple) and len(save_format) == 2:
-                with pt.io.autoopen(save_file, 'rb') as fin:
-                    system = save_format[0](fin)
-            else:
-                raise ValueError("Unknown save_format %s" % str(save_format))
-        elif save_mode == 'overwrite':
-            os.remove(save_file)
-        elif save_mode == 'warn':
-            warn(("save_dir is set, but the file '%s' already exists. If you are aware of are happy to reuse this " % save_file)+
-                             "file to speed up evaluation, set save_mode='reuse'; if you want to overwrite it, set save_mode='overwrite'."+
-                             " To make this condition an error, use save_mode='error'.")
-        elif save_mode == 'error':
-            raise ValueError(("save_dir is set, but the file '%s' already exists. If you are aware of are happy to reuse this " % save_file)+
-                             "file to speed up evaluation, set save_mode='reuse'; if you want to overwrite it, set save_mode='overwrite'."+
-                              "To make this condition a warning, use save_mode='warn'.")
-        else:
-            raise ValueError("Unknown save_mode argument '%s', valid options are 'error', 'warn', 'reuse' or 'overwrite'." % save_mode)
+    if save_file is not None:
+        saved = _prepare_save_file(save_file, save_mode, save_format)
+        if saved is not None:
+            system = saved
 
     res : pd.DataFrame
     # if its a DataFrame, use it as the results
@@ -147,17 +188,7 @@ def _run_and_evaluate(
 
         # write results to save_file; we can be sure this file does not exist
         if save_file is not None:
-            if save_format == 'trec':
-                _validate_R_is_res(res)
-                write_results(res, save_file)
-            elif isinstance(save_format, types.ModuleType):
-                with pt.io.autoopen(save_file, 'wb') as fout:
-                    save_format.dump(res, fout)
-            elif isinstance(save_format, tuple) and len(save_format) == 2:
-                with pt.io.autoopen(save_file, 'wb') as fout:
-                    save_format[1](res, fout)
-            else:
-                raise ValueError("Unknown save_format %s" % str(save_format))
+            _write_save_file(res, save_file, save_format)
         res = coerce_dataframe_types(res)
 
         if len(res) == 0:
@@ -192,8 +223,7 @@ def _run_and_evaluate(
 
                 # write results to save_file; we will append for subsequent batches
                 if save_file is not None:
-                    _validate_R_is_res(res)
-                    write_results(res, save_file, append=True)
+                    _write_save_file(res, save_file, save_format, append=i > 0)
 
                 res = coerce_dataframe_types(res)
                 batch_qids = set(batch_topics.qid)

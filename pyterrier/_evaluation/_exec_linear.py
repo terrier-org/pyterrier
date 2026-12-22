@@ -1,13 +1,11 @@
 import pyterrier as pt
 
 from . import MEASURES_TYPE, SYSTEM_OR_RESULTS_TYPE, SAVEFORMAT_TYPE, SAVEMODE_TYPE
-from ._execution import _run_and_evaluate
+from ._execution import _run_and_evaluate, _save_file_path
 from .. import Transformer
 from .._ops import Compose
 import pandas as pd
-import os
 import sys
-import types
 from typing import Sequence, List, Tuple, Dict, Any
 from warnings import warn
 
@@ -167,15 +165,7 @@ def linear_execution(renderer,retr_systems,
         for sysid, (name, system) in enumerate(zip(names, execution_retr_systems)):
             save_file = None
             if save_dir is not None:
-                if save_format == 'trec':
-                    save_ext = 'res.gz'
-                elif isinstance(save_format, types.ModuleType):
-                    save_ext = 'mod'
-                elif isinstance(save_format, tuple):
-                    save_ext = 'custom'
-                else:
-                    raise ValueError("Unrecognised save_mode %s" % str(save_format)) 
-                save_file = os.path.join(save_dir, "%s.%s" % (name, save_ext))
+                save_file = _save_file_path(save_dir, name, save_format)
             time, evalMeasuresDict = _run_and_evaluate(
                 system, execution_topics, qrels, eval_metrics, 
                 perquery=True, 

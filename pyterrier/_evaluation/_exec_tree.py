@@ -2,7 +2,8 @@ import pyterrier as pt
 
 from ._rendering import _convert_measures
 from . import MEASURES_TYPE, SAVEFORMAT_TYPE, SAVEMODE_TYPE
-from ._execution import _ir_measures_to_dict
+from ._execution import (_ir_measures_to_dict, _prepare_save_file,
+                         _run_and_evaluate, _save_file_path, _write_save_file)
 from ._rendering import RenderFromPerQuery
 from ._trie import RadixNode, RadixTree
 from pyterrier._ops import Compose
@@ -12,6 +13,7 @@ import pandas as pd
 from typing import List, Sequence, Tuple, Callable, cast as tcast, Literal
 from time import perf_counter as timer
 import uuid
+import os
 
 def emit_js(node_id, state):
     from IPython.display import Javascript, display # type: ignore
@@ -269,13 +271,37 @@ def tree_execution(renderer : RenderFromPerQuery,
                     perquery : bool = False):
     
 
-    # keys: tuple of Transformer objects; values: system id (int)
-    tree: TransformerRadixTree = TransformerRadixTree()
+    all_topic_qids = topics["qid"].values
+    save_files: dict[int, str] = {}
+    pending = []
+    # This loop ensures we the radix execution tree only from systems that still need to run (cached results have already been loaded). 
+    # It pairs each decomposed pipeline with its original sysid, so results continue to be attributed to the correct system in the renderer.
+    for sysid, system in enumerate(retr_systems):
+        if save_dir is not None:
+            save_file = _save_file_path(save_dir, names[sysid], save_format)
+            saved = _prepare_save_file(
+                save_file, save_mode, save_format,
+                remove_on_overwrite=isinstance(system, pd.DataFrame))
+            if saved is not None:
+                runtime, measures = _run_and_evaluate(
+                    saved, topics, qrels, eval_metrics, perquery=True,
+                    backfill_qids=all_topic_qids if perquery else None)
+                renderer.add_metrics(sysid, measures, runtime)
+                continue
+            if not isinstance(system, pd.DataFrame):
+                if batch_size is not None:
+                    assert save_format == 'trec', 'save_format=%s is not supported when save_dir is enabled and batch_size is not None' % str(save_format)
+                save_files[sysid] = save_file
+        pending.append((sysid, system))
 
-    # build radix tree from retr_systems
-    for sysid, system in enumerate(decompose_pipelines(retr_systems)):
-        key = tuple(system)
-        tree.insert(key, sysid)
+    if not pending:
+        # all systems already evaluated from existing save_files, renderer contains their metrics
+        return
+
+    tree: TransformerRadixTree = TransformerRadixTree()
+    # Build the tree only for systems still needing execution, retaining each original sysid.
+    for (sysid, _), system in zip(pending, decompose_pipelines([s for _, s in pending])):
+        tree.insert(tuple(system), sysid)
     
     exec_cb = None
     if verbose == 'terminal':
@@ -295,9 +321,11 @@ def tree_execution(renderer : RenderFromPerQuery,
     metrics, rev_mapping = _convert_measures(eval_metrics)
     qrels = pt.model.to_ir_measures(qrels)
     num_q = qrels['query_id'].nunique()
-    all_topic_qids = topics["qid"].values
-
     assert topics is not None, "topics must be specified"
+    # Newly created result files, removed if traversal fails.
+    created_files: set[str] = set()
+    # Files already written during this execution; later batches append to them.
+    written_files: set[str] = set()
 
     def _evaluate_results(
         res: pd.DataFrame,
@@ -327,6 +355,13 @@ def tree_execution(renderer : RenderFromPerQuery,
         system_times: dict[int, float] | None = None,
     ) -> Callable:
         def callback(res: pd.DataFrame, sysid: int, cum_time: float):
+            # Only systems with a configured save destination need their results written.
+            if sysid in save_files:
+                save_file = save_files[sysid]
+                if not os.path.exists(save_file):
+                    created_files.add(save_file)
+                _write_save_file(res, save_file, save_format, append=save_file in written_files)
+                written_files.add(save_file)
             eval_measures = _evaluate_results(
                 res,
                 eval_qrels,
@@ -349,10 +384,20 @@ def tree_execution(renderer : RenderFromPerQuery,
 
         return callback
 
+    def safe_traverse(*args, **kwargs):
+        """Traverse the tree, removing newly created result files if execution fails."""
+        try:
+            tree.traverse(*args, **kwargs)
+        except Exception:
+            for path in created_files:
+                if os.path.exists(path):
+                    os.remove(path)
+            raise
+
     if batch_size is None:
         # No batching - execute all queries at once
 
-        tree.traverse(
+        safe_traverse(
             topics,
             exec_callback=exec_cb,
             eval_callback=make_eval_callback(
@@ -381,7 +426,7 @@ def tree_execution(renderer : RenderFromPerQuery,
             batch_qrels = qrels[qrels.query_id.isin(batch_qids)]
             batch_backfill = [qid for qid in all_topic_qids if qid in batch_qids] if perquery else None
 
-            tree.traverse(
+            safe_traverse(
                 topic_batch,
                 exec_callback=exec_cb,
                 eval_callback=make_eval_callback(
