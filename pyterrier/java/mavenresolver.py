@@ -334,7 +334,7 @@ def get_package_jar(
             else:
                 minidom.parse(temporary)
             os.replace(temporary, target)
-        except (urllib.error.URLError, OSError) as exc:
+        except urllib.error.URLError as exc:
             if isinstance(exc, urllib.error.HTTPError) and exc.code == 429:
                 _artifact_cooldown(org, packageName, exc.headers or {})
             if target.is_file():
