@@ -340,7 +340,9 @@ def KFoldGridSearch(
     import pandas as pd
     num_folds = len(topics_list)
     if isinstance(qrels, pd.DataFrame):
-        qrels = [qrels] * num_folds
+        # Slice shared judgments once per fold, just like per-fold qrels.
+        shared_qrels = pt.model.from_ir_measures(qrels)
+        qrels = [shared_qrels[shared_qrels.qid.isin(topics.qid)] for topics in topics_list]
 
     FOLDS=list(range(0, num_folds))
     results : List[pd.DataFrame] = []
