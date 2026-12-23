@@ -7,6 +7,32 @@ import re
 
 class TestText(BaseTestCase):
 
+    def test_text_index_processor_backfills_missing_queries(self):
+        class RewriteOneQuery:
+            def __init__(self, index):
+                pass
+
+            def transform(self, topics):
+                return topics[topics["qid"] == "q1"].assign(
+                    query="rewritten query", query_0="previous query")
+
+        dfIn = pd.DataFrame(
+            [
+                ["q1", "first query", "d1", "first document"],
+                ["q2", "second query", "d2", "second document"],
+            ], columns=["qid", "query", "docno", "body"])
+        processor = pt.terrier.retriever.TextIndexProcessor(
+            RewriteOneQuery, returns="queries")
+
+        dfOut = processor.transform(dfIn)
+
+        self.assertEqual(["q1", "q2"], dfOut["qid"].tolist())
+        self.assertEqual("rewritten query", dfOut.iloc[0]["query"])
+        self.assertEqual("previous query", dfOut.iloc[0]["query_0"])
+        self.assertEqual("second query", dfOut.iloc[1]["query"])
+        self.assertEqual("second query", dfOut.iloc[1]["query_0"])
+        self.assertNotIn("query_orig", dfOut.columns)
+
     def test_scorer(self):
         dfIn = pd.DataFrame(
             [
