@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  prepare-java:
+  prepare-dependencies:
     runs-on: ubuntu-latest
     env:
       PYTERRIER_HOME: ${{ github.workspace }}/java-deps
@@ -35,34 +35,38 @@ jobs:
         run: echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v5
-        id: java-cache
+        id: dependency-cache
         with:
           path: java-deps
           key: >-
-            pt-java-v1-${{ steps.cache-date.outputs.date }}-${{
+            pt-dependencies-v1-${{ steps.cache-date.outputs.date }}-${{
             hashFiles(
             'pyterrier/terrier/java.py',
             'pyterrier/java/mavenresolver.py') }}
 
       - name: Install PyTerrier
-        if: steps.java-cache.outputs.cache-hit != 'true'
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
         run: |
           python -m pip install --upgrade pip
           pip install --timeout=120 '.[java]'
 
       - name: Fetch Java dependencies
-        if: steps.java-cache.outputs.cache-hit != 'true'
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
         run: python -c "import pyterrier as pt; pt.java.init()"
+
+      - name: Fetch Vaswani index
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        run: python -c "import pyterrier as pt; pt.Artifact.from_hf('pyterrier/vaswani.terrier')"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: terrier-jars
-          path: java-deps/*.jar
+          name: pyterrier-dependencies
+          path: java-deps/
           if-no-files-found: error
           retention-days: 1
 
   build:
-    needs: prepare-java
+    needs: prepare-dependencies
     
     strategy:
       matrix:
@@ -86,7 +90,7 @@ jobs:
 
     - uses: actions/download-artifact@v4
       with:
-        name: terrier-jars
+        name: pyterrier-dependencies
         path: pt-home
     
     - name: Set up Python ${{ matrix.python-version }}
