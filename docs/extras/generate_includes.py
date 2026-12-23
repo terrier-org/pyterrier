@@ -38,20 +38,13 @@ def dataset_include():
 
 def experiment_includes():
     print("Regenerating experiments includes - to skip, use QUICK=1 make html")
-    dataset = pt.get_dataset("vaswani")
-    # vaswani dataset provides an index, topics and qrels
+    dataset = pt.get_dataset("irds:vaswani")
 
-    # lets generate two BRs to compare
-    try:
-        indexref = dataset.get_index()
-    except ValueError:
-        # if data.terrier.org is down, build the index
-        indexref = pt.IterDictIndexer(
-                os.path.join(tempfile.gettempdir(), "vaswani_index")
-            ).index(pt.get_dataset('vaswani').get_corpus_iter())
-
-    tfidf = pt.terrier.Retriever(indexref, wmodel="TF_IDF")
-    bm25 = pt.terrier.Retriever(indexref, wmodel="BM25")
+    # this is the vaswani index
+    index = pt.terrier.TerrierIndex.example()
+    
+    tfidf = index.tf_idf()
+    bm25 = index.bm25()
 
     table = pt.Experiment(
         [tfidf, bm25],
@@ -118,6 +111,24 @@ def experiment_includes():
     ).to_markdown(tablefmt="rst")
     with open("_includes/experiment-sig-corr.rst", "wt") as f:
         f.write(table)
+
+    pl2 = index.pl2()
+    results = pt.Experiment(
+        {"TF_IDF": tfidf, "BM25": bm25, "PL2": pl2},
+        dataset.get_topics(),
+        dataset.get_qrels(),
+        eval_metrics=["map", "recip_rank"],
+        baseline=["TF_IDF", "BM25"],
+        correction="bonferroni",
+        round=4
+    )
+    with open("_includes/experiment-multiple-baselines.rst", "wt") as f:
+            f.write(results[[
+            "name",
+            "map",
+            "map p-value (vs TF_IDF)",
+            "map p-value (vs BM25)",
+        ]].to_markdown(tablefmt="rst"))
 
     import statsmodels.stats.multitest
     import pandas as pd

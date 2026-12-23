@@ -396,6 +396,50 @@ class TestExperimentBase(TempDirTestCase):
         with self.assertRaises(ValueError):
             pt.Experiment(runs, topics, qrels, ["map"], baseline="unknown", **self.pt_exp_kwargs)
 
+    def test_experiment_single_baseline_default_columns(self):
+        from .test_experiment_baselines import _synthetic_baseline_frames
+        topics, qrels, runs = _synthetic_baseline_frames()
+        df = pt.Experiment(
+            runs, topics, qrels, ["map"], names=["system_0", "system_1", "system_2"],
+            baseline=0, **self.pt_exp_kwargs)
+        self.assertIn("map +", df.columns)
+        self.assertIn("map p-value", df.columns)
+        self.assertNotIn("map + (vs system_0)", df.columns)
+        self.assertEqual(0, df.iloc[1]["map +"])
+        self.assertEqual(2, df.iloc[1]["map -"])
+
+    def test_experiment_multiple_baselines_int(self):
+        from .test_experiment_baselines import _synthetic_baseline_frames
+        topics, qrels, runs = _synthetic_baseline_frames()
+        df = pt.Experiment(
+            runs, topics, qrels, ["map"], names=["system_0", "system_1", "system_2"],
+            baseline=[0, 1], **self.pt_exp_kwargs)
+        self.assertIn("map p-value (vs system_0)", df.columns)
+        self.assertIn("map p-value (vs system_1)", df.columns)
+        self.assertNotIn("map +", df.columns)
+        self.assertEqual(0, df.iloc[1]["map + (vs system_0)"])
+        self.assertEqual(2, df.iloc[1]["map - (vs system_0)"])
+
+    def test_experiment_multiple_baselines_named(self):
+        from .test_experiment_baselines import _synthetic_baseline_frames
+        topics, qrels, runs = _synthetic_baseline_frames()
+        systems = {"system_0": runs[0], "system_1": runs[1], "system_2": runs[2]}
+        df = pt.Experiment(
+            systems, topics, qrels, ["map"],
+            baseline=["system_0", "system_1"], **self.pt_exp_kwargs)
+        self.assertIn("map p-value (vs system_0)", df.columns)
+        self.assertIn("map p-value (vs system_1)", df.columns)
+
+    def test_experiment_multiple_baselines_correction(self):
+        from .test_experiment_baselines import _synthetic_baseline_frames
+        topics, qrels, runs = _synthetic_baseline_frames()
+        df = pt.Experiment(
+            runs, topics, qrels, ["map"], names=["system_0", "system_1", "system_2"],
+            baseline=[0, 1], correction="bonferroni", **self.pt_exp_kwargs)
+        self.assertIn("map reject (vs system_0)", df.columns)
+        self.assertIn("map p-value (vs system_0) corrected", df.columns)
+        self.assertIn("map reject (vs system_1)", df.columns)
+
     def test_one_row(self):
         from pyterrier.measures import NumQ
         vaswani = pt.datasets.get_dataset("vaswani")
@@ -424,8 +468,8 @@ class TestExperimentBase(TempDirTestCase):
         rtr2 = pt.Experiment([br], vaswani.get_topics().head(10), vaswani.get_qrels(), ["map", "ndcg", "num_q", "mrt"], batch_size=2, **self.pt_exp_kwargs)
         self.assertTrue("mrt" in rtr1.columns)
         self.assertTrue("mrt" in rtr2.columns)
-        rtr1.drop(columns=["mrt"], inplace=True)
-        rtr2.drop(columns=["mrt"], inplace=True)
+        rtr1 = rtr1.drop(columns=["mrt"])
+        rtr2 = rtr2.drop(columns=["mrt"])
         pd.testing.assert_frame_equal(rtr1, rtr2)
         
         rtr1 = pt.Experiment([br], vaswani.get_topics().head(10), vaswani.get_qrels(), ["map", "ndcg", "num_q"], perquery=True, **self.pt_exp_kwargs)
@@ -560,3 +604,67 @@ class TestExperimentBase(TempDirTestCase):
             self.assertTrue("map p-value corrected" in df.columns)
             self.assertTrue("map reject" in df.columns)
             self.assertFalse(any(df["map p-value corrected"].drop(df.index[baseline]).isna()))
+
+    def test_withheld_docs_filter(self):
+        """Test that documents with label==-100 in qrels are filtered from system outputs before evaluation."""
+        topics = pd.DataFrame({'qid': ['q1', 'q2'], 'query': ['a', 'b']})
+
+        # d1 is a normal relevant doc for q1; d2 is withheld (label==-100) for q1
+        qrels = pd.DataFrame({
+            'qid':   ['q1', 'q1', 'q2'],
+            'docno': ['d1', 'd2', 'd3'],
+            'label': [1,    -100,  1],
+        })
+
+        # Both systems return d1 and d2 for q1, and d3 for q2.
+        # After filtering, d2 should be removed from results for q1.
+        results = pd.DataFrame({
+            'qid':   ['q1', 'q1', 'q2'],
+            'docno': ['d1', 'd2', 'd3'],
+            'score': [2.0,  1.0,  3.0],
+            'rank':  [0,    1,    0],
+        })
+
+        def _withheld_warnings(w):
+            return [x for x in w if 'withheld' in str(x.message).lower() or '-100' in str(x.message)]
+
+        transformer_system = pt.Transformer.from_df(results, uniform=False)
+
+        # Test with transformer system: warning issued, withheld doc filtered, evaluation still works
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            df = pt.Experiment(
+                [transformer_system],
+                topics,
+                qrels.copy(),
+                eval_metrics=['map'],
+                **self.pt_exp_kwargs,
+            )
+        # A warning should be issued about withheld documents
+        self.assertEqual(1, len(_withheld_warnings(w)), "Expected exactly one withheld-docs warning")
+        # Experiment should return valid results (map should be 1.0 since d1 is retrieved for q1 and d3 for q2)
+        self.assertAlmostEqual(1.0, df.iloc[0]['map'])
+
+        # Test with DataFrame system: same filtering behaviour
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            df2 = pt.Experiment(
+                [results.copy()],
+                topics,
+                qrels.copy(),
+                eval_metrics=['map'],
+                **self.pt_exp_kwargs,
+            )
+        self.assertEqual(1, len(_withheld_warnings(w)), "Expected exactly one withheld-docs warning for DataFrame system")
+        self.assertAlmostEqual(1.0, df2.iloc[0]['map'])
+
+    def test_no_withheld_docs_no_warning(self):
+        """Test that no warning is issued when qrels contain no label==-100 entries."""
+        topics = pd.DataFrame({'qid': ['q1'], 'query': ['a']})
+        qrels = pd.DataFrame({'qid': ['q1'], 'docno': ['d1'], 'label': [1]})
+        results = pd.DataFrame({'qid': ['q1'], 'docno': ['d1'], 'score': [1.0], 'rank': [0]})
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            pt.Experiment([results], topics, qrels, eval_metrics=['map'], **self.pt_exp_kwargs)
+        withheld_warnings = [x for x in w if 'withheld' in str(x.message).lower() or '-100' in str(x.message)]
+        self.assertEqual(0, len(withheld_warnings), "No withheld-docs warning expected when qrels have no label==-100")

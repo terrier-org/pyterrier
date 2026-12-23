@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import urllib
 import typing
-from typing import Callable, Iterable, Optional, Generator, ContextManager, Union, Dict, Literal, Tuple, List
+from typing import Callable, Iterable, Generator, ContextManager, Dict, Literal, Tuple, List
 from types import GeneratorType
 from contextlib import ExitStack, contextmanager
 from abc import ABC, abstractmethod
@@ -18,7 +18,7 @@ import pyterrier as pt
 if typing.TYPE_CHECKING:
     from collections.abc import Buffer # type: ignore[attr-defined]
 else:
-    Buffer = Union[bytes, bytearray, memoryview]
+    Buffer = bytes | bytearray | memoryview
 
 
 def coerce_dataframe(obj):
@@ -154,7 +154,7 @@ def touch(fname : str, mode=0o666, dir_fd=None, **kwargs):
             dir_fd=None if os.supports_fd else dir_fd, **kwargs)
 
 
-def read_results(filename : str, format="trec", topics : Optional[pd.DataFrame] = None, dataset : Optional[pt.datasets.Dataset] =None, **kwargs) -> pd.DataFrame:
+def read_results(filename : str, format="trec", topics : pd.DataFrame | None = None, dataset : pt.datasets.Dataset | None =None, **kwargs) -> pd.DataFrame:
     """
     Reads a file into a results dataframe.
 
@@ -281,7 +281,7 @@ def _write_results_minimal(res, filename, run_name="pyterrier", append=False):
 def _write_results_letor(res, filename, qrels=None, default_label=0, append=False):
     if qrels is not None:
         res = res.merge(qrels, on=['qid', 'docno'], how='left').fillna(default_label)
-    mode='wa' if append else 'wt'
+    mode='at' if append else 'wt'
     with autoopen(filename, mode) as f:
         for row in res.itertuples():
             values = row.features
@@ -309,14 +309,23 @@ def read_topics(filename : str, format :Literal['trec', 'trecxml', 'singleline']
         raise ValueError("Format %s not known, supported types are %s" % (format, str(SUPPORTED_TOPICS_FORMATS.keys())))
     return SUPPORTED_TOPICS_FORMATS[format](filename, **kwargs)
 
+@contextmanager
+def _open_topics(filename):
+    if filename.startswith('http://') or filename.startswith('https://'):
+        with pt.io.download_stream(filename) as fin:
+            wrapper = io.TextIOWrapper(fin, encoding='utf-8')
+            try:
+                yield wrapper
+            finally:
+                wrapper.detach()
+    else:
+        with pt.io.autoopen(filename, 'rt') as fin:
+            yield fin
+
+
 def _read_topics_trec(file_path, doc_tag="top", id_tag="num", whitelist=["title"], blacklist=["desc","narr"], tokenise=False) -> pd.DataFrame:
     assert not tokenise, "Tokenisation is not supported for SGML-formatted topics; use pt.terrier.rewrite.tokenise() in your pipeline if needed" 
-    def _open(filename):
-        if filename.startswith('http://') or filename.startswith('https://'):
-            return pt.io.download_stream(filename)
-        return pt.io.autoopen(filename, 'rt')
-    
-    with _open(file_path) as f:
+    with _open_topics(file_path) as f:
         data = f.read()
 
     # Ensure line breaks before each tag (helps regex clarity)
@@ -422,12 +431,7 @@ def _read_topics_singleline(filepath, contains_qid=True, tokenise=False) -> pd.D
     assert not tokenise, "Tokenisation is not supported for XML-formatted topics; use pt.terrier.rewrite.tokenise() in your pipeline if needed" 
     qid_counter = 0
     
-    def _open(filepath):
-        if filepath.startswith('http://') or filepath.startswith('https://'):
-            return pt.io.download_stream(filepath)
-        return pt.io.autoopen(filepath, 'rt')
-    
-    with _open(filepath) as f:
+    with _open_topics(filepath) as f:
         rows = []
         for line in f:
             line = line.strip()
@@ -437,12 +441,14 @@ def _read_topics_singleline(filepath, contains_qid=True, tokenise=False) -> pd.D
                 continue
             if contains_qid:
                 m = re.match(r'^([^:\s]+)[\s:]+(.*)$', line)
-                if m:
-                    qid = m.group(1)
-                    query = m.group(2)
+                if not m:
+                    raise ValueError("Could not parse line %r in singleline topics file %s" % (line, filepath))
+                qid = m.group(1)
+                query = m.group(2)
             else:
                 qid_counter += 1
                 qid = str(qid_counter)
+                query = line
             rows.append([qid, query])
         return pd.DataFrame(rows, columns=["qid", "query"]) 
 
@@ -468,7 +474,7 @@ SUPPORTED_TOPICS_FORMATS = {
     "singleline": _read_topics_singleline
 }
 
-SUPPORTED_RESULTS_FORMATS : Dict[str, Tuple[Optional[Callable[..., pd.DataFrame]], Optional[Callable[..., None]]]] = {
+SUPPORTED_RESULTS_FORMATS : Dict[str, Tuple[Callable[..., pd.DataFrame] | None, Callable[..., None] | None]] = {
     "trec" : (_read_results_trec, _write_results_trec),
     "letor" : (_read_results_letor, _write_results_letor),
     "minimal" : (None, _write_results_minimal)
@@ -484,8 +490,7 @@ def pyterrier_home() -> str:
         home = os.environ["PYTERRIER_HOME"]
     else:
         home = os.path.expanduser('~/.pyterrier')
-    if not os.path.exists(home):
-        os.makedirs(home)
+    os.makedirs(home, exist_ok=True)
     return home
 
 
@@ -510,7 +515,7 @@ def finalized_directory(path: str) -> Generator[str, None, None]:
     os.replace(path_tmp, path)
 
 
-def download(url: str, path: str, *, expected_sha256: Optional[str] = None, verbose: bool = True, headers={}) -> None:
+def download(url: str, path: str, *, expected_sha256: str | None = None, verbose: bool = True, headers={}) -> None:
     """Downloads a file from a URL to a local path."""
     with finalized_open(path, 'b') as fout, \
          download_stream(url, expected_sha256=expected_sha256, verbose=verbose, headers = headers) as fin:
@@ -522,8 +527,8 @@ def download(url: str, path: str, *, expected_sha256: Optional[str] = None, verb
 def download_stream(
     url: str,
     *,
-    expected_sha256: Optional[str] = None,
-    headers: Optional[Dict[str, str]] = None,
+    expected_sha256: str | None = None,
+    headers: Dict[str, str] | None = None,
     verbose: bool = True
 ) -> Generator[io.BufferedIOBase, None, None]:
     """Downloads a file from a URL to a stream."""
@@ -547,8 +552,8 @@ def download_stream(
 def open_or_download_stream(
     path_or_url: str,
     *,
-    expected_sha256: Optional[str] = None,
-    headers: Optional[Dict[str, str]] = None,
+    expected_sha256: str | None = None,
+    headers: Dict[str, str] | None = None,
     verbose: bool = True
 ) -> Generator[io.BufferedIOBase, None, None]:
     """Opens a file or downloads a file from a URL to a stream."""
@@ -586,16 +591,20 @@ class _NosyReader(io.BufferedIOBase, ABC):
     def on_data(self, data: bytes) -> None:
         pass
 
-    def read1(self, size: Optional[int] = None) -> bytes:
+    def read1(self, size: int | None = None) -> bytes:
         if size is None:
             size = io.DEFAULT_BUFFER_SIZE
         chunk = self.reader.read1(size)
         self.on_data(chunk)
         return chunk
 
-    def read(self, size: Optional[int] = None) -> bytes:
-        if size is None:
-            size = io.DEFAULT_BUFFER_SIZE
+    def read(self, size: int | None = None) -> bytes:
+        if size is None or size < 0:
+            chunks = []
+            while (chunk := self.reader.read(io.DEFAULT_BUFFER_SIZE)):
+                self.on_data(chunk)
+                chunks.append(chunk)
+            return b''.join(chunks)
         chunk = self.reader.read(size)
         self.on_data(chunk)
         return chunk
@@ -640,7 +649,7 @@ class _NosyWriter(io.BufferedIOBase, ABC):
 
 class HashReader(_NosyReader):
     """A reader that computes the sha256 hash of the data read."""
-    def __init__(self, reader: io.BufferedIOBase, *, hashfn: Callable = sha256, expected: Optional[str] = None):
+    def __init__(self, reader: io.BufferedIOBase, *, hashfn: Callable = sha256, expected: str | None = None):
         """Create a HashReader."""
         super().__init__(reader)
         self.hash = hashfn()
@@ -680,7 +689,7 @@ class HashWriter(_NosyWriter):
 
 class TqdmReader(_NosyReader):
     """A reader that displays a progress bar."""
-    def __init__(self, reader: io.BufferedIOBase, *, total: Optional[int] = None, desc: Optional[str] = None, disable: bool = False):
+    def __init__(self, reader: io.BufferedIOBase, *, total: int | None = None, desc: str | None = None, disable: bool = False):
         """Create a TqdmReader."""
         super().__init__(reader)
         self.pbar = pt.tqdm(total=total, desc=desc, unit="B", unit_scale=True, unit_divisor=1024, disable=disable) # type: ignore[misc]
@@ -713,8 +722,8 @@ class MultiReader(io.BufferedIOBase):
     def __init__(self, readers: Iterable[io.BufferedIOBase]):
         """Create a MultiReader."""
         self.readers = iter(readers)
-        self._reader: Optional[io.BufferedIOBase] = next(self.readers)
-        self.reader: Optional[io.BufferedIOBase] = self._reader.__enter__()
+        self._reader: io.BufferedIOBase | None = next(self.readers)
+        self.reader: io.BufferedIOBase | None = self._reader.__enter__()
         self.seek = self.reader.seek # type: ignore[method-assign]
         self.tell = self.reader.tell # type: ignore[method-assign]
         self.seekable = self.reader.seekable # type: ignore[method-assign]
@@ -724,7 +733,7 @@ class MultiReader(io.BufferedIOBase):
         self.isatty = self.reader.isatty # type: ignore[method-assign]
         self.close = self.reader.close # type: ignore[method-assign]
 
-    def read1(self, size: Optional[int] = None) -> bytes:
+    def read1(self, size: int | None = None) -> bytes:
         """Read a single chunk of data."""
         if self.reader is None:
             raise RuntimeError('reader is closed')
@@ -753,7 +762,7 @@ class MultiReader(io.BufferedIOBase):
             chunk = self.reader.read1(min(size, io.DEFAULT_BUFFER_SIZE))
         return chunk
 
-    def read(self, size: Optional[int] = None) -> bytes:
+    def read(self, size: int | None = None) -> bytes:
         """Read data."""
         chunk = b''
         if size is None:

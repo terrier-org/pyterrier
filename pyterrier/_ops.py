@@ -2,7 +2,7 @@ from .transformer import Transformer, Estimator, get_transformer, SupportsFuseFe
 from .model import add_ranks
 from collections import deque
 from warnings import warn
-from typing import Optional, Iterable, Tuple, Iterator, List
+from typing import Iterable, Tuple, Iterator, List
 from itertools import chain
 import pandas as pd
 import pyterrier as pt
@@ -68,7 +68,7 @@ class SetUnion(Transformer):
         on_cols = ["qid", "docno"]     
         rtr = rtr.drop_duplicates(subset=on_cols)
         rtr = rtr.sort_values(by=on_cols)
-        rtr.drop(columns=["score", "rank"], inplace=True, errors='ignore')
+        rtr = rtr.drop(columns=["score", "rank"], errors='ignore')
         return rtr
 
 class SetIntersection(Transformer):
@@ -92,17 +92,17 @@ class SetIntersection(Transformer):
         
         on_cols = ["qid", "docno"]
         rtr = res1.merge(res2, on=on_cols, suffixes=('','_y'))
-        rtr.drop(columns=["score", "rank", "score_y", "rank_y", "query_y"], inplace=True, errors='ignore')
+        rtr = rtr.drop(columns=["score", "rank", "score_y", "rank_y", "query_y"], errors='ignore')
         for col in rtr.columns:
             if '_y' not in col:
                 continue
             new_name = col.replace('_y', '')
             if new_name in rtr.columns:
                 # duplicated column, drop
-                rtr.drop(columns=[col], inplace=True)
+                rtr = rtr.drop(columns=[col])
                 continue
             # column only from RHS, keep, but rename by removing '_y' suffix
-            rtr.rename(columns={col:new_name}, inplace=True)
+            rtr = rtr.rename(columns={col:new_name})
 
         return rtr
 
@@ -140,30 +140,37 @@ class Concatenate(Transformer):
         import pandas as pd
         # take the first set as the top of the ranking
         res1 = self.left.transform(topics_and_res)
-        # identify the lowest score for each query
-        last_scores = res1[['qid', 'score']].groupby('qid').min().rename(columns={"score" : "_lastscore"})
-
-        # the right hand side will provide the rest of the ranking        
+        # the right hand side will provide the rest of the ranking
         res2 = self.right.transform(topics_and_res)
 
-        
-        intersection = pd.merge(res1[["qid", "docno"]], res2[["qid", "docno"]].reset_index())
-        remainder = res2.drop(intersection["index"])
+        if len(res1) == 0:
+            rtr = res2.copy()
+        elif len(res2) == 0:
+            rtr = res1.copy()
+        else:
+            # identify the lowest score for each query
+            last_scores = res1[['qid', 'score']].groupby('qid').min().rename(columns={"score" : "_lastscore"})
 
-        # we will append documents from remainder to res1
-        # but we need to offset the score from each remaining document based on the last score in res1
-        # explanation: remainder["score"] - remainder["_firstscore"] - self.epsilon ensures that the
-        # first document in remainder has a score of -epsilon; we then add the score of the last document
-        # from res1
-        first_scores = remainder[['qid', 'score']].groupby('qid').max().rename(columns={"score" : "_firstscore"})
+            intersection = pd.merge(res1[["qid", "docno"]], res2[["qid", "docno"]].reset_index())
+            remainder = res2.drop(intersection["index"])
 
-        remainder = remainder.merge(last_scores, on=["qid"]).merge(first_scores, on=["qid"])
-        remainder["score"] = remainder["score"] - remainder["_firstscore"] + remainder["_lastscore"] - self.epsilon
-        remainder = remainder.drop(columns=["_lastscore",  "_firstscore"])
+            # we will append documents from remainder to res1
+            # but we need to offset the score from each remaining document based on the last score in res1
+            # explanation: remainder["score"] - remainder["_firstscore"] - self.epsilon ensures that the
+            # first document in remainder has a score of -epsilon; we then add the score of the last document
+            # from res1
+            first_scores = remainder[['qid', 'score']].groupby('qid').max().rename(columns={"score" : "_firstscore"})
 
-        # now bring together and re-sort
+            remainder = remainder.merge(last_scores, on=["qid"], how="left").merge(first_scores, on=["qid"])
+            shifted = remainder["score"] - remainder["_firstscore"] + remainder["_lastscore"] - self.epsilon
+            remainder["score"] = shifted.where(remainder["_lastscore"].notna(), remainder["score"])
+            remainder = remainder.drop(columns=["_lastscore",  "_firstscore"])
+
+            # now bring together and re-sort
+            rtr = pd.concat([res1, remainder]) if len(remainder) > 0 else res1.copy()
+
         # this sort should match trec_eval
-        rtr = pd.concat([res1, remainder]).sort_values(by=["qid", "score", "docno"], ascending=[True, False, True]) 
+        rtr = rtr.sort_values(by=["qid", "score", "docno"], ascending=[True, False, True])
 
         # recompute the ranks
         rtr = add_ranks(rtr)
@@ -223,7 +230,7 @@ class RankCutoff(Transformer):
     def schematic(self, *, input_columns = None): 
         return {'label': f'% {self.k}'}
 
-    def fuse_left(self, left: Transformer) -> Optional[Transformer]:
+    def fuse_left(self, left: Transformer) -> Transformer | None:
         # If the preceding component supports a native rank cutoff (via fuse_rank_cutoff), apply it.
         if isinstance(left, SupportsFuseRankCutoff):
             return left.fuse_rank_cutoff(self.k)
@@ -241,8 +248,8 @@ class FeatureUnion(NAryTransformerBase):
     """
     schematic = {'inner_pipelines_mode': 'linked', 'label': 'FeatureUnion **'}
 
-    def transform_inputs(self) -> Optional[List[List[str]]]:
-        this_minimum : List[Optional[List[List[str]]]] = [[['qid', 'docno']]]
+    def transform_inputs(self) -> List[List[str]] | None:
+        this_minimum : List[List[List[str]] | None] = [[['qid', 'docno']]]
         return pt.inspect._minimal_inputs(this_minimum + [ 
             pt.inspect.transformer_inputs(t) for t in self._transformers
         ])
@@ -287,7 +294,7 @@ class FeatureUnion(NAryTransformerBase):
                     res["features"] = pd.Series([], dtype='float64')
                 else:
                     res["features"] = res.apply(lambda row : np.array([row["score"]]), axis=1)
-                res.drop(columns=["score"], inplace=True)
+                all_results[i] = res = res.drop(columns=["score"])
             assert "features" in res.columns
             #print("%d got %d features from operand %d" % ( id(self) ,   len(results.iloc[0]["features"]), i))
 
@@ -307,8 +314,8 @@ class FeatureUnion(NAryTransformerBase):
             both_cols.remove("features")
             rtr = pd.merge(left, right, on=["qid", "docno"])
             rtr["features"] = rtr.apply(_concat_features, axis=1, result_type='reduce')
-            rtr.rename(columns={"%s_x" % col : col for col in both_cols}, inplace=True)
-            rtr.drop(columns=["features_x", "features_y"] + ["%s_y" % col for col in both_cols], inplace=True)
+            rtr = rtr.rename(columns={"%s_x" % col : col for col in both_cols})
+            rtr = rtr.drop(columns=["features_x", "features_y"] + ["%s_y" % col for col in both_cols])
             return rtr
         
         from functools import reduce
@@ -325,8 +332,8 @@ class FeatureUnion(NAryTransformerBase):
         both_cols.remove("qid")
         both_cols.remove("docno")
         final_DF = inputRes.merge(final_DF, on=["qid", "docno"])
-        final_DF.rename(columns={"%s_x" % col : col for col in both_cols}, inplace=True)
-        final_DF.drop(columns=["%s_y" % col for col in both_cols], inplace=True)
+        final_DF = final_DF.rename(columns={"%s_x" % col : col for col in both_cols})
+        final_DF = final_DF.drop(columns=["%s_y" % col for col in both_cols])
         # remove the duplicated columns
         #final_DF = final_DF.loc[:,~final_DF.columns.duplicated()]
         assert "features_x" not in final_DF.columns 

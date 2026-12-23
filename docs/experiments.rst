@@ -114,6 +114,36 @@ If the systems are provided as a dictionary, the keys are used as system names a
         baseline="TF_IDF",
     )
 
+Multiple baselines can be provided as a list of indices or names. A single baseline keeps the
+existing column names (``map +``, ``map p-value``, …). Multiple baselines suffix comparative
+columns with the baseline name, e.g. ``map p-value (vs TF_IDF)``. When ``correction=`` is also
+set, a single baseline corrects per measurement across systems, while multiple baselines apply
+correction across baseline comparisons::
+
+    pl2 = pt.terrier.Retriever(dataset.get_index(), wmodel="PL2")
+    results = pt.Experiment(
+        {"TF_IDF": tfidf, "BM25": bm25, "PL2": pl2},
+        dataset.get_topics(),
+        dataset.get_qrels(),
+        eval_metrics=["map", "recip_rank"],
+        baseline=["TF_IDF", "BM25"],
+        correction="bonferroni",
+        round=4
+    )
+
+For example, selecting the measure and raw p-value columns from ``results``::
+
+    results[[
+        "name",
+        "map",
+        "map p-value (vs TF_IDF)",
+        "map p-value (vs BM25)",
+    ]]
+
+produces a DataFrame with a distinct p-value column for each baseline:
+
+.. include:: ./_includes/experiment-multiple-baselines.rst
+
 In this case, additional columns are returned for each measure, indicating 
 the number of queries improved compared to the baseline, the number of queries
 degraded, as well as the paired t-test p-value in the difference between each
@@ -293,6 +323,42 @@ Note that in all cases, if a requested topic that appears in the qrels returns n
 a score of 0 for evaluation.
 
 
+Withheld Documents
+~~~~~~~~~~~~~~~~~~
+
+Some datasets include documents in their qrels that should **not** be retrieved — for example, documents that are
+considered distractors or that fall outside the scope of the topic. A noteable example is the `BRIGHT <https://brightbenchmark.github.io/>`_ benchmark (Beyond Retrieval: Is your
+model Genuinely Hard?), which is intended to be a challenging retrieval benchmark for reasoning-intensive queries. In IR Datasets,
+the BRIGHT qrels contain douments labelled ``-100`` to indicate documents that must be withheld from system outputs before evaluation;
+including them would lead to inflated retrieval scores.
+
+``pt.Experiment()`` automatically handles these withheld documents. When any ``label == -100`` rows are found in
+the qrels, it:
+
+1. Emits a ``UserWarning`` reporting the number of withheld documents and affected queries.
+2. Appends a filter to every pipeline that removes the withheld ``(qid, docno)`` pairs from system outputs **before** evaluation.
+3. Drops the withheld rows from the qrels used for metric computation.
+
+This means no special handling is required from the user — simply pass the raw qrels from the dataset and
+``pt.Experiment()`` will take care of the rest::
+
+    import pyterrier as pt
+
+    dataset = pt.get_dataset("irds:bright/biology")
+    bm25 = pt.terrier.Retriever.from_dataset(dataset, wmodel="BM25")
+
+    pt.Experiment(
+        [bm25],
+        dataset.get_topics(),
+        dataset.get_qrels(),   # qrels may contain label==-100 withheld docs
+        eval_metrics=["map", "ndcg_cut_10"],
+    )
+    # UserWarning: Found N withheld document(s) (label==-100) across M query/queries in qrels.
+    #              These documents will be removed from system outputs before evaluation.
+
+The warning is informational — it confirms that the withheld-document filtering is active. No action is required
+from the user.
+
 
 Available Evaluation Measures
 =============================
@@ -390,7 +456,7 @@ This validation is controlled by the `validate=` kwarg, which can take the follo
 - ``"ignore"``: No validation is performed, and the experiment proceeds. This is useful for pipelines that are known to be valid, but cannot be validated due to transformer objects that cannot be inspected to determing their input and output columns.
 
 Validation uses ``pt.inspect.transformer_outputs()`` to determine the output columns of each transformer in the pipeline, and whether they match the expected input columns of the next transformer, and that the overall result of the pipeline has the expected columns for the evaluation measures requested. 
-Most transformers can be validated automatically, particularly if they respond correctly to an empty DataFrame input. Other transformers may require a `transform_output` method to be implemented, which returns the expected output columns of the transformer.
+Most transformers can be validated automatically, particularly if they respond correctly to an empty DataFrame input. Other transformers may require a `transform_outputs` method to be implemented, which returns the expected output columns of the transformer.
 
 If a pipeline fails validation, the user is informed of the problem, and, if `validate="error"` is set, the experiment does not proceed.
 On the other hand, if a pipeline cannot be validated (because a transformer cannot be inspected), a warning is issued, and the experiment proceeds.

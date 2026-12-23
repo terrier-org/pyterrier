@@ -2,7 +2,7 @@ import more_itertools
 from collections import defaultdict
 import re
 import pandas as pd
-from typing import Any, List, Union, Literal, Protocol, runtime_checkable
+from typing import Any, List, Literal, Protocol, runtime_checkable
 from warnings import warn
 import types
 import pyterrier as pt
@@ -11,7 +11,7 @@ import pyterrier as pt
 class HasTextLoader(Protocol):
     def text_loader(
         self,
-        fields: Union[List[str], str, Literal['*']] = '*',
+        fields: List[str] | str | Literal['*'] = '*',
         *,
         verbose: bool = False,
     ) -> pt.Transformer:
@@ -27,8 +27,8 @@ class HasTextLoader(Protocol):
 
 
 def get_text(
-        indexlike: Union[HasTextLoader, str],
-        metadata : Union[str,List[str], Literal['*']] = '*',
+        indexlike: HasTextLoader | str,
+        metadata : str | List[str] | Literal['*'] = '*',
         by_query : bool = False,
         verbose : bool = False,
         **kwargs: Any) -> pt.Transformer:
@@ -467,7 +467,7 @@ class SlidingWindowPassager(pt.Transformer):
                     newRow['docno'] = row['docno'] + "%p0"
                     newRow[self.text_attr] = self.detokenize(toks)
                     if self.prepend_title:
-                        newRow.drop(labels=[self.title_attr], inplace=True)
+                        del newRow[self.title_attr]
                         newRow[self.text_attr] = str(row[self.title_attr]) + self.join + newRow[self.text_attr]
                     if labels:
                         labelCount[row['label']] += 1
@@ -481,7 +481,6 @@ class SlidingWindowPassager(pt.Transformer):
                         newRow['docno'] = row['docno'] + "%p" + str(i)
                         newRow[self.text_attr] = self.detokenize(passage)
                         if self.prepend_title:
-                            #newRow.drop(labels=[self.title_attr], inplace=True)
                             del newRow[self.title_attr]
                             newRow[self.text_attr] = str(row[self.title_attr]) + self.join + newRow[self.text_attr]
                         for col in copy_columns:
@@ -494,5 +493,5 @@ class SlidingWindowPassager(pt.Transformer):
         newDF['query'] = newDF['query'].fillna('')
         newDF[self.text_attr] = newDF[self.text_attr].fillna('')
         newDF['qid'] = newDF['qid'].fillna('')
-        newDF.reset_index(inplace=True,drop=True)
+        newDF = newDF.reset_index(drop=True)
         return newDF

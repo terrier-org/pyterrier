@@ -1,7 +1,7 @@
 import os
 import json
 from packaging.version import Version
-from typing import Optional, Union, List, Dict, Any
+from typing import List, Dict, Any
 import pyterrier as pt
 
 TERRIER_PKG = "org.terrier"
@@ -18,12 +18,12 @@ configure = pt.java.register_config('pt.terrier.java', {
 })
 
 @pt.java.before_init
-def set_version(version: Optional[str] = None):
+def set_version(version: str | None = None):
     configure['terrier_version'] = version
 
 
 @pt.java.before_init
-def set_helper_version(version: Optional[str] = None):
+def set_helper_version(version: str | None = None):
     configure['helper_version'] = version
 
 
@@ -35,27 +35,26 @@ class TerrierJavaInit(pt.java.JavaInitializer):
 
         # If version is not specified, find newest and download it
         if configure['terrier_version'] is None:
-            terrier_version = pt.java.mavenresolver.latest_version_num(TERRIER_PKG, "terrier-assemblies")
+            terrier_version, trJar = pt.java.mavenresolver.resolve_latest_jar(
+                TERRIER_PKG, "terrier-assemblies", artifact="jar-with-dependencies")
         else:
             terrier_version = str(configure['terrier_version']) # just in case its a float
+            # "snapshot" uses a Jitpack build of the 5.x branch.
+            if terrier_version == "snapshot":
+                trJar = pt.java.mavenresolver.get_package_jar("com.github.terrier-org.terrier-core", "terrier-assemblies", "5.x-SNAPSHOT", artifact="jar-with-dependencies", force_download=configure['force_download'])
+            else:
+                trJar = pt.java.mavenresolver.get_package_jar(TERRIER_PKG, "terrier-assemblies", terrier_version, artifact="jar-with-dependencies")
         configure['terrier_version'] = terrier_version # save this specific version
 
-        # obtain the fat jar from Maven
-        # "snapshot" means use Jitpack.io to get a build of the current
-        # 5.x branch from Github - see https://jitpack.io/#terrier-org/terrier-core/5.x-SNAPSHOT
-        if terrier_version == "snapshot":
-            trJar = pt.java.mavenresolver.get_package_jar("com.github.terrier-org.terrier-core", "terrier-assemblies", "5.x-SNAPSHOT", artifact="jar-with-dependencies", force_download=configure['force_download'])
-        else:
-            trJar = pt.java.mavenresolver.get_package_jar(TERRIER_PKG, "terrier-assemblies", terrier_version, artifact="jar-with-dependencies")
         jnius_config.add_classpath(trJar)
 
         # now the helper classes
         if configure['helper_version'] is None or configure['helper_version'] == 'snapshot':
-            helper_version = pt.java.mavenresolver.latest_version_num(TERRIER_PKG, "terrier-python-helper")
+            helper_version, helper_jar = pt.java.mavenresolver.resolve_latest_jar(TERRIER_PKG, "terrier-python-helper")
             configure['helper_version'] = helper_version # save this specific version
         else:
             helper_version = str(configure['helper_version']) # just in case its a float
-        helper_jar = pt.java.mavenresolver.get_package_jar(TERRIER_PKG, 'terrier-python-helper', helper_version)
+            helper_jar = pt.java.mavenresolver.get_package_jar(TERRIER_PKG, 'terrier-python-helper', helper_version)
         jnius_config.add_classpath(helper_jar)
 
         # This is for parallel -- it means that when re-configured in a parallel process, force_download will be False
@@ -477,7 +476,7 @@ def _index_corpusiter(self, return_toks=True):
 
 
 @pt.java.required
-def extend_classpath(packages: Union[str, List[str]]):
+def extend_classpath(packages: str | List[str]):
     """
         Allows to add packages to Terrier's classpath after the JVM has started.
     """

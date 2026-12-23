@@ -1,4 +1,4 @@
-from typing import Callable, Any, Union, Optional, Iterable, List, Dict, Literal
+from typing import Callable, Any, Iterable, List, Dict, Literal
 import itertools
 import more_itertools
 import numpy.typing as npt
@@ -13,7 +13,7 @@ class ApplyBase:
     """
     Shared base for apply components that supports optional custom equality.
     """
-    def __init__(self, *, eq: Optional[EqFn] = None):
+    def __init__(self, *, eq: EqFn | None = None):
         """
         Arguments:
             eq: Optional equality function that takes two arguments (the current instance and ``other``)
@@ -37,7 +37,7 @@ class DropColumnTransformer(ApplyBase, pt.Transformer):
     """
     This transformer drops the provided column from the input.
     """
-    def __init__(self, col: str, *, label: Optional[str] = None, eq: Optional[EqFn] = None):
+    def __init__(self, col: str, *, label: str | None = None, eq: EqFn | None = None):
         """
         Instantiates a DropColumnTransformer.
 
@@ -49,7 +49,7 @@ class DropColumnTransformer(ApplyBase, pt.Transformer):
         self.col = col
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else f'drop({self.col})'}
 
     def transform(self, inp: pd.DataFrame) -> pd.DataFrame:
@@ -90,7 +90,7 @@ class RenameColumnsTransformer(ApplyBase, pt.Transformer):
     """
     This transformer renames the provided columns, akin to pandas.DataFrame.rename
     """
-    def __init__(self, columns: Dict[str, str], *, errors: Literal['raise', 'ignore'] = 'raise', label: Optional[str] = None, eq: Optional[EqFn] = None):
+    def __init__(self, columns: Dict[str, str], *, errors: Literal['raise', 'ignore'] = 'raise', label: str | None = None, eq: EqFn | None = None):
         """
         Arguments:
             columns: A dictionary mapping old column names to new column names
@@ -102,7 +102,7 @@ class RenameColumnsTransformer(ApplyBase, pt.Transformer):
         self.errors = errors
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else 'rename'}
 
     def transform(self, inp: pd.DataFrame) -> pd.DataFrame:
@@ -129,13 +129,13 @@ class ApplyByRowTransformer(ApplyBase, pt.Transformer):
     """
     def __init__(self,
         col: str,
-        fn: Callable[[Union[pt.model.IterDictRecord, pd.Series]], Any],
+        fn: Callable[[pt.model.IterDictRecord | pd.Series], Any],
         *,
-        batch_size: Optional[int] = None,
-        required_columns: Optional[List[str]] = None,
+        batch_size: int | None = None,
+        required_columns: List[str] | None = None,
         verbose: bool = False,
-        label: Optional[str] = None,
-        eq: Optional[EqFn] = None
+        label: str | None = None,
+        eq: EqFn | None = None
     ):
         """
         Instantiates a ApplyByRowTransformer.
@@ -157,7 +157,7 @@ class ApplyByRowTransformer(ApplyBase, pt.Transformer):
         self.verbose = verbose
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else f'apply.{self.col}'}
 
     def transform(self, inp: pd.DataFrame) -> pd.DataFrame:
@@ -208,11 +208,11 @@ class ApplyForEachQuery(ApplyBase, pt.Transformer):
         fn: Callable[[pd.DataFrame], pd.DataFrame],
         *,
         add_ranks: bool = True,
-        batch_size: Optional[int] = None,
-        required_columns: Optional[List[str]] = None,
+        batch_size: int | None = None,
+        required_columns: List[str] | None = None,
         verbose: bool = False,
-        label: Optional[str] = None,
-        eq: Optional[EqFn] = None
+        label: str | None = None,
+        eq: EqFn | None = None
     ):
         """
         Instantiates a ApplyForEachQuery.
@@ -233,7 +233,7 @@ class ApplyForEachQuery(ApplyBase, pt.Transformer):
         self.verbose = verbose
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else 'by_query'}
 
     def __repr__(self):
@@ -283,10 +283,10 @@ class ApplyIterForEachQuery(ApplyBase, pt.Transformer):
         fn: Callable[[pt.model.IterDict], pt.model.IterDict],
         *,
         batch_size=None,
-        required_columns: Optional[List[str]] = None,
+        required_columns: List[str] | None = None,
         verbose=False,
-        label: Optional[str] = None,
-        eq: Optional[EqFn] = None):
+        label: str | None = None,
+        eq: EqFn | None = None):
         """
         Instantiates a ApplyIterForEachQuery.
 
@@ -304,7 +304,7 @@ class ApplyIterForEachQuery(ApplyBase, pt.Transformer):
         self.verbose = verbose
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else 'by_query'}
 
     def __repr__(self):
@@ -348,16 +348,13 @@ class ApplyDocumentScoringTransformer(ApplyBase, pt.Transformer):
 
     """
     def __init__(self,
-        fn: Union[
-            Callable[[pd.Series], float],
-            Callable[[pd.DataFrame], Iterable[float]],
-        ],
+        fn: Callable[[pd.Series], float] | Callable[[pd.DataFrame], Iterable[float]],
         *,
-        batch_size: Optional[int] = None,
-        required_columns: Optional[List[str]] = None,
+        batch_size: int | None = None,
+        required_columns: List[str] | None = None,
         verbose: bool = False,
-        label: Optional[str] = None,
-        eq: Optional[EqFn] = None,
+        label: str | None = None,
+        eq: EqFn | None = None,
     ):
         """
         Arguments:
@@ -376,7 +373,7 @@ class ApplyDocumentScoringTransformer(ApplyBase, pt.Transformer):
         self.verbose = verbose
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else 'doc_score'}
 
     def __repr__(self):
@@ -397,7 +394,8 @@ class ApplyDocumentScoringTransformer(ApplyBase, pt.Transformer):
         return outputRes
 
     def transform(self, inp: pd.DataFrame) -> pd.DataFrame:
-        if self.required_columns is not None:
+        # an entirely column-less frame arises from empty iterable input (e.g. transform_iter([])); nothing to validate
+        if self.required_columns is not None and (len(inp) > 0 or len(inp.columns) > 0):
             pt.validate.columns(inp, includes=self.required_columns, context=self)
 
         outputRes = inp.copy()
@@ -429,12 +427,12 @@ class ApplyDocFeatureTransformer(ApplyBase, pt.Transformer):
             pipe = pt.terrier.Retriever(index) >> pt.apply.doc_features(_feature_fn) >> pt.LTRpipeline(xgBoost())
     """
     def __init__(self,
-        fn: Callable[[Union[pd.Series, pt.model.IterDictRecord]], npt.NDArray],
+        fn: Callable[[pd.Series | pt.model.IterDictRecord], npt.NDArray],
         *,
-        required_columns: Optional[List[str]] = None,
+        required_columns: List[str] | None = None,
         verbose: bool = False,
-        label: Optional[str] = None,
-        eq: Optional[EqFn] = None
+        label: str | None = None,
+        eq: EqFn | None = None
     ):
         """
         Arguments:
@@ -449,13 +447,13 @@ class ApplyDocFeatureTransformer(ApplyBase, pt.Transformer):
         self.verbose = verbose
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else 'doc_features'}
 
     def __repr__(self):
         return "pt.apply.doc_features()"
     
-    def transform_output(self, cols: List[str]) -> List[str]:
+    def transform_outputs(self, cols: List[str]) -> List[str]:
         return cols + ["features"]
 
     def transform_iter(self, inp: pt.model.IterDict) -> pt.model.IterDict:
@@ -505,12 +503,12 @@ class ApplyQueryTransformer(ApplyBase, pt.Transformer):
 
     """
     def __init__(self,
-        fn: Callable[[Union[pd.Series, pt.model.IterDictRecord]], str],
+        fn: Callable[[pd.Series | pt.model.IterDictRecord], str],
         *,
-        required_columns: Optional[List[str]] = None,
+        required_columns: List[str] | None = None,
         verbose: bool = False,
-        label: Optional[str] = None,
-        eq: Optional[EqFn] = None
+        label: str | None = None,
+        eq: EqFn | None = None
     ):
         """
         Arguments:
@@ -525,7 +523,7 @@ class ApplyQueryTransformer(ApplyBase, pt.Transformer):
         self.verbose = verbose
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else 'query'}
 
     def __repr__(self):
@@ -600,11 +598,11 @@ class ApplyGenericTransformer(ApplyBase, pt.Transformer):
     def __init__(self,
         fn: Callable[[pd.DataFrame], pd.DataFrame],
         *,
-        batch_size: Optional[int] = None,
-        required_columns: Optional[List[str]] = None,
+        batch_size: int | None = None,
+        required_columns: List[str] | None = None,
         verbose: bool = False,
-        label: Optional[str] = None,
-        eq: Optional[EqFn] = None,
+        label: str | None = None,
+        eq: EqFn | None = None,
     ):
         """
         Arguments:
@@ -620,7 +618,7 @@ class ApplyGenericTransformer(ApplyBase, pt.Transformer):
         self.verbose = verbose
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else 'generic'}
 
     def __repr__(self):
@@ -657,10 +655,10 @@ class ApplyGenericIterTransformer(ApplyBase, pt.Transformer):
     def __init__(self,
         fn: Callable[[pt.model.IterDict], pt.model.IterDict],
         *,
-        batch_size: Optional[int] = None,
-        required_columns: Optional[List[str]] = None,
-        label: Optional[str] = None,
-        eq: Optional[EqFn] = None,
+        batch_size: int | None = None,
+        required_columns: List[str] | None = None,
+        label: str | None = None,
+        eq: EqFn | None = None,
     ):
         """
         Arguments:
@@ -675,7 +673,7 @@ class ApplyGenericIterTransformer(ApplyBase, pt.Transformer):
         self.required_columns = required_columns
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else 'generic'}
 
     def __repr__(self):
@@ -699,19 +697,19 @@ class ApplyIndexer(ApplyBase, pt.Indexer):
     Allows arbitrary indexer pipelines components to be written as functions.
     """
     
-    def __init__(self, fn: Callable[[pt.model.IterDict], Any], *, required_columns: Optional[List[str]] = None, label: Optional[str] = None, eq: Optional[EqFn] = None):
+    def __init__(self, fn: Callable[[pt.model.IterDict], Any], *, required_columns: List[str] | None = None, label: str | None = None, eq: EqFn | None = None):
         super().__init__(eq=eq)
         self.fn = fn
         self.required_columns = required_columns
         self.label = label
 
-    def schematic(self, *, input_columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None = None) -> Dict[str, Any]:
         return {'label': self.label if self.label is not None else 'indexer'}
 
     def index(self, iter_dict):
         return self.fn(iter_dict)
     
-    def index_inputs(self) -> Optional[List[List[str]]]:
+    def index_inputs(self) -> List[List[str]] | None:
         if self.required_columns is not None:
             return [self.required_columns]
         return self.required_columns

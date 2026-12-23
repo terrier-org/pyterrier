@@ -2,7 +2,7 @@ from copy import copy
 import html
 import uuid
 from importlib import resources
-from typing import Any, Dict, List, Optional, Protocol, Union, cast, runtime_checkable
+from typing import Any, Dict, List, Protocol, cast, runtime_checkable
 
 import numpy as np
 import pyterrier as pt
@@ -72,7 +72,7 @@ def radix_tree_schematic(tree, input_columns=None):
         "mode": mode
     }
 
-def _apply_default_schematic(schematic: Dict[str, Any], transformer: pt.Transformer, *, input_columns: Optional[List[str]] = None):
+def _apply_default_schematic(schematic: Dict[str, Any], transformer: pt.Transformer, *, input_columns: List[str] | None = None):
     schematic.setdefault('type', 'indexer' if pt.inspect.transformer_type(transformer) == pt.inspect.TransformerType.indexer else 'transformer')
     assert schematic['type'] in ('transformer', 'indexer')
     if 'label' not in schematic:
@@ -146,7 +146,7 @@ _INFER = object()
 def transformer_schematic(
     transformer: pt.Transformer,
     *,
-    input_columns: Optional[Union[List[str],object]] = _INFER,
+    input_columns: List[str] | object | None = _INFER,
     default: bool = False,
 ) -> dict:
     """Builds a structured schematic of the transformer."""
@@ -161,7 +161,7 @@ def transformer_schematic(
         else:
             input_columns = None
     # input_columns can no longer be _INFER
-    input_columns = cast(Optional[List[str]], input_columns) # noqa: PT100 (this is typing.cast, not jinus.cast)
+    input_columns = cast(List[str] | None, input_columns) # noqa: PT100 (this is typing.cast, not jinus.cast)
     if not default and isinstance(transformer, HasSchematic):
         if callable(transformer.schematic):
             schematic = transformer.schematic(input_columns=input_columns)
@@ -189,9 +189,9 @@ def _get_schematic_css_js(container_id):
     return css, js
 
 
-def draw(transformer: Union[pt.Transformer, dict], *, 
-         outer_class: Optional[str] = None, 
-         input_columns: Optional[List[str]] = None) -> str:
+def draw(transformer: pt.Transformer | dict, *, 
+         outer_class: str | None = None, 
+         input_columns: List[str] | None = None) -> str:
     """Draws a transformer as an HTML schematic.
 
     If the transformer is already a ``SchematicDict``, it will be drawn directly.
@@ -214,7 +214,7 @@ def draw(transformer: Union[pt.Transformer, dict], *,
     return draw_html_schematic(schematic, outer_class=outer_class)
 
 
-def draw_html_schematic(schematic: dict, *, outer_class: Optional[str] = None) -> str:
+def draw_html_schematic(schematic: dict, *, outer_class: str | None = None) -> str:
     """Draws a structured schematic as an HTML representation."""
     uid = str(uuid.uuid4())
     css, js = _get_schematic_css_js(f'id-{uid}')
@@ -290,18 +290,97 @@ def render_transformer_infobox(record: Dict[str, Any]) :
         infobox_attr = f'data-pts-infobox="id-{uid}"'
     return infobox, infobox_attr, error_cls
 
+
+def _pipeline_node_id(pipeline: Dict[str, Any], node_id: str):
+    # Assign node_id to all transformers in pipeline, mainly for combine and linked inner pipelines
+    if pipeline.get('type') in ('transformer', 'indexer'):
+        pipeline['node_id'] = node_id
+    elif pipeline.get('type') == 'pipeline':
+        for t in pipeline.get('transformers', []):
+            t['node_id'] = node_id
+    else:
+        pipeline['node_id'] = node_id
+
+
+def _render_inner_pipelines(record: Dict[str, Any], infobox: str, infobox_attr: str, error_cls: str, node_id: str | None = None, dom_id: str | None = None,
+) -> str:
+    # new method common for both linear and tree modes, combine, linked mode use cases
+    node_attr = f'id="{dom_id}" data-node-id="{node_id}"' if node_id is not None else ''
+    pending_cls = 'pts-pending' if node_id is not None else ''
+
+    if record['inner_pipelines_mode'] == 'linked':
+        pipelines = ''
+        for pipeline in record['inner_pipelines']:
+            if node_id is not None:
+                _pipeline_node_id(pipeline, node_id)
+            pipelines += '<div class="pts-parallel-item"><div class="pts-vline"></div>' + _draw_html_schematic(pipeline, mode='inner_linked') + '<div class="pts-vline"></div></div>'
+        return f'''
+        <div class="pts-transformer pts-inner pts-parallel-scaffold {pending_cls} {error_cls}" {node_attr} {infobox_attr}>
+            {infobox}
+            <div class="pts-hline"></div>
+            <div class="pts-transformer-title">{html.escape(record["label"])}</div>
+            <div class="pts-inner-schematic pts-inner-linked">{pipelines}</div>
+            <div class="pts-hline pts-arr"></div> <!-- TODO this is unusual - an arrow AFTER something -->
+        </div>
+        '''
+    if record['inner_pipelines_mode'] == 'combine':
+        pipelines = ''
+        for pipeline in record['inner_pipelines']:
+            if node_id is not None:
+                _pipeline_node_id(pipeline, node_id)
+            pipelines += '<div class="pts-parallel-item"><div class="pts-vline"></div>' + _draw_html_schematic(pipeline, mode='inner_linked') + '<div class="pts-vline"></div></div>'
+        return f'''
+        <div class="pts-combine-box">
+            <div class="pts-parallel-scaffold pts-inner">
+                <div class="pts-hline"></div>
+                <div class="pts-inner-schematic pts-inner-linked">{pipelines}</div>
+                <div class="pts-hline pts-arr"></div>
+            </div>
+            <div class="pts-transformer {pending_cls} {error_cls}" {node_attr} {infobox_attr}>
+                {infobox}
+                <div class="pts-transformer-title">{html.escape(record["label"])}</div>
+            </div>
+        </div>
+        '''
+    if record['inner_pipelines_mode'] == 'unlinked':
+        pipelines = ''
+        if len(record['inner_pipelines_labels']) == len(record['inner_pipelines']):
+            for label, pipeline in zip(record['inner_pipelines_labels'], record['inner_pipelines']):
+                if node_id is not None:
+                    _pipeline_node_id(pipeline, node_id)
+                pipelines += f'''
+                <div class="pts-transformer-title">{html.escape(label)}</div>
+                <div class="pts-inner-schematic pts-inner-labeled">{_draw_html_schematic(pipeline, mode='inner_labeled')}</div>
+                '''
+        else:
+            for pipeline in record['inner_pipelines']:
+                if node_id is not None:
+                    _pipeline_node_id(pipeline, node_id)
+                pipelines += _draw_html_schematic(pipeline, mode='inner_labeled')
+        return f'''
+        <div class="pts-transformer pts-inner {pending_cls} {error_cls}" {node_attr} {infobox_attr}>
+            {infobox}
+            <div class="pts-transformer-title">{html.escape(record["label"])}</div>
+            <div class="pts-inner-schematic pts-inner-labeled">{pipelines}</div>
+        </div>
+        '''
+    raise ValueError(f"Unknown inner_pipelines_mode {record['inner_pipelines_mode']}")
+
 def draw_radix_html_schematic(radix_schematic, outer_class='outer') -> str:
     
     def render_node(record, is_last):
         node_id = record.get('node_id')#this is diff
         dom_id = f"pts-node-{node_id}" if node_id is not None else '' #this is diff
         infobox, infobox_attr, error_cls = render_transformer_infobox(record)
-        html_block = f'''
-        <div class="pts-transformer pts-pending {error_cls}" id="{dom_id}" data-node-id="{node_id}" {infobox_attr}>
-        {infobox}
-        <div class="pts-transformer-title">{html.escape(record["label"])}</div>
-        </div>
-        '''
+        if 'inner_pipelines' in record:
+            html_block = _render_inner_pipelines(record,infobox,infobox_attr,error_cls,node_id,dom_id,)
+        else:
+            html_block = f'''
+            <div class="pts-transformer pts-pending {error_cls}" id="{dom_id}" data-node-id="{node_id}" {infobox_attr}>
+            {infobox}
+            <div class="pts-transformer-title">{html.escape(record["label"])}</div>
+            </div>
+            '''
         output_columns = record.get("output_columns")
         input_columns = record.get("input_columns")
         if output_columns is not None:
@@ -505,68 +584,23 @@ def _draw_html_schematic(schematic: dict, *, mode: str = 'outer') -> str:
             assert record['input_columns'] == columns
             #calll the render function here
             infobox, infobox_attr, error_cls = render_transformer_infobox(record)
+            node_id = record.get('node_id')
+            dom_id = f"pts-node-{node_id}" if node_id is not None else ''
+            node_attr = f'id="{dom_id}" data-node-id="{node_id}"' if node_id is not None else ''
+            pending_cls = 'pts-pending' if node_id is not None else ''
+            
             if 'inner_pipelines' in record:
-                if record['inner_pipelines_mode'] == 'linked':
-                    pipelines = ''
-                    for pipeline in record['inner_pipelines']:
-                        pipelines += '<div class="pts-parallel-item"><div class="pts-vline"></div>' + _draw_html_schematic(pipeline, mode='inner_linked') + '<div class="pts-vline"></div></div>'
-                    result += f'''
-                    <div class="pts-transformer pts-inner pts-parallel-scaffold {error_cls}" {infobox_attr}>
-                        {infobox}
-                        <div class="pts-hline"></div>
-                        <div class="pts-transformer-title">{html.escape(record["label"])}</div>
-                        <div class="pts-inner-schematic pts-inner-linked">{pipelines}</div>
-                        <div class="pts-hline pts-arr"></div> <!-- TODO this is unusual - an arrow AFTER something -->
-                    </div>
-                    '''
-                elif record['inner_pipelines_mode'] == 'combine':
-                    pipelines = ''
-                    for pipeline in record['inner_pipelines']:
-                        pipelines += '<div class="pts-parallel-item"><div class="pts-vline"></div>' + _draw_html_schematic(pipeline, mode='inner_linked') + '<div class="pts-vline"></div></div>'
-                    result += f'''
-                    <div class="pts-combine-box">
-                        <div class="pts-parallel-scaffold pts-inner">
-                            <div class="pts-hline"></div>
-                            <div class="pts-inner-schematic pts-inner-linked">{pipelines}</div>
-                            <div class="pts-hline pts-arr"></div>
-                        </div>
-                        <!-- this is for the RRFusion part of the pipeline -->
-                        <div class="pts-transformer {error_cls}" {infobox_attr}>
-                            {infobox}
-                            <div class="pts-transformer-title">{html.escape(record["label"])}</div>
-                        </div>
-                    </div>
-                    '''
-                elif record['inner_pipelines_mode'] == 'unlinked':
-                    pipelines = ''
-                    if len(record['inner_pipelines_labels']) == len(record['inner_pipelines']):
-                        for label, pipeline in zip(record['inner_pipelines_labels'], record['inner_pipelines']):
-                            pipelines += f'''
-                            <div class="pts-transformer-title">{html.escape(label)}</div>
-                            <div class="pts-inner-schematic pts-inner-labeled">{_draw_html_schematic(pipeline, mode='inner_labeled')}</div>
-                            '''
-                    else:
-                        for pipeline in record['inner_pipelines']:
-                            pipelines += _draw_html_schematic(pipeline, mode='inner_labeled')
-                    result += f'''
-                    <div class="pts-transformer pts-inner {error_cls}" {infobox_attr}>
-                        {infobox}
-                        <div class="pts-transformer-title">{html.escape(record["label"])}</div>
-                        <div class="pts-inner-schematic pts-inner-labeled">{pipelines}</div>
-                    </div>
-                    '''
+                result += _render_inner_pipelines(record, infobox, infobox_attr, error_cls, node_id=node_id, dom_id=dom_id)
             elif record['type'] == 'indexer':
                 result += f'''
-                <div class="pts-transformer {error_cls}" {infobox_attr}>
-                    {infobox}
+                <div class="pts-transformer {pending_cls} {error_cls}" {node_attr} {infobox_attr}>{infobox}
                     <div class="pts-transformer-title">{html.escape(record["label"])}</div>
                 </div>
                 '''
             else:
                 assert record['type'] == 'transformer'
                 result += f'''
-                <div class="pts-transformer {error_cls}" {infobox_attr}>
-                    {infobox}
+                <div class="pts-transformer {pending_cls} {error_cls}" {node_attr} {infobox_attr}>{infobox}
                     <div class="pts-transformer-title">{html.escape(record["label"])}</div>
                 </div>
                 '''
@@ -653,7 +687,7 @@ class HasSchematic(Protocol):
     This is an optional extension interface to :class:`pyterrier.Transformer` that allows
     transformers to provide customizations to their schematics.
     """
-    def schematic(self, *, input_columns: Optional[List[str]]) -> Dict[str, Any]:
+    def schematic(self, *, input_columns: List[str] | None) -> Dict[str, Any]:
         """Returns a structured schematic representation of the transformer.
 
         The schematic should be a dictionary that follows the structure defined in :ref:`pt.schematic <pyterrier.schematic>`.

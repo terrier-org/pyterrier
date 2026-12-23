@@ -1,14 +1,12 @@
 import pyterrier as pt
 
 from . import MEASURES_TYPE, SYSTEM_OR_RESULTS_TYPE, SAVEFORMAT_TYPE, SAVEMODE_TYPE
-from ._execution import _run_and_evaluate
+from ._execution import _run_and_evaluate, _save_file_path
 from .. import Transformer
 from .._ops import Compose
 import pandas as pd
-import os
 import sys
-import types
-from typing import Sequence, List, Optional, Tuple, Dict, Any, Union
+from typing import Sequence, List, Tuple, Dict, Any
 from warnings import warn
 
 
@@ -17,7 +15,7 @@ def _precomputation(
         topics : pd.DataFrame,
         precompute_prefix : bool,
         verbose : bool,
-        batch_size : Optional[int] = None
+        batch_size : int | None = None
         ) -> Tuple[float, pd.DataFrame, List[SYSTEM_OR_RESULTS_TYPE]]:
 
     # this method identifies any common prefix to the pipelines in retr_systems,
@@ -77,7 +75,7 @@ def _precomputation(
     return precompute_time, execution_topics, execution_retr_systems
 
 
-def _identifyCommon(pipes : List[Union[pt.Transformer, pd.DataFrame]]) -> Tuple[Optional[pt.Transformer], List[Union[pt.Transformer,pd.DataFrame]]]:
+def _identifyCommon(pipes : List[pt.Transformer | pd.DataFrame]) -> Tuple[pt.Transformer | None, List[pt.Transformer | pd.DataFrame]]:
     # constructs a common prefix pipeline across a list of pipelines, along with various suffices. 
     # pt.Transformer.identity() is used for a no-op suffix
 
@@ -96,7 +94,12 @@ def _identifyCommon(pipes : List[Union[pt.Transformer, pd.DataFrame]]) -> Tuple[
                 raise ValueError("pt.Experiment has systems that are not either DataFrames or Transformers")
             pipe_lists.append([p])
 
-    common_prefix, suffices  = _common_prefix(pipe_lists)
+    try:
+        common_prefix, suffices  = _common_prefix(pipe_lists)
+    except TypeError as e:
+        if "unhashable type" in str(e):
+            return None, pipes
+        raise
 
     if len(common_prefix) == 0:
         # no common prefix, return existing pipelines as-is
@@ -139,10 +142,10 @@ def linear_execution(renderer,retr_systems,
                      names: Sequence[str], 
                      precompute_prefix: bool = True, 
                      verbose : bool = False,
-                     save_dir : Optional[str] = None,
-                     save_mode : Optional[SAVEMODE_TYPE] = None,
+                     save_dir : str | None = None,
+                     save_mode : SAVEMODE_TYPE | None = None,
                      save_format : SAVEFORMAT_TYPE ='trec',
-                     batch_size : Optional[int]=None, 
+                     batch_size : int | None=None, 
                      perquery : bool = False):
     
     # split the transformers into a common prefix and individual suffixes, improved efficiency
@@ -162,15 +165,7 @@ def linear_execution(renderer,retr_systems,
         for sysid, (name, system) in enumerate(zip(names, execution_retr_systems)):
             save_file = None
             if save_dir is not None:
-                if save_format == 'trec':
-                    save_ext = 'res.gz'
-                elif isinstance(save_format, types.ModuleType):
-                    save_ext = 'mod'
-                elif isinstance(save_format, tuple):
-                    save_ext = 'custom'
-                else:
-                    raise ValueError("Unrecognised save_mode %s" % str(save_format)) 
-                save_file = os.path.join(save_dir, "%s.%s" % (name, save_ext))
+                save_file = _save_file_path(save_dir, name, save_format)
             time, evalMeasuresDict = _run_and_evaluate(
                 system, execution_topics, qrels, eval_metrics, 
                 perquery=True, 

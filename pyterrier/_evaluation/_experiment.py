@@ -1,7 +1,7 @@
 import os
 import warnings
 import pandas as pd
-from typing import Union, Dict, Tuple, Sequence, Literal, Optional, overload, Any
+from typing import Dict, Tuple, Sequence, Literal, List, overload, Any
 from warnings import warn
 
 from ._exec_linear import linear_execution
@@ -11,28 +11,66 @@ from ._validation import _validate
 from . import SYSTEM_OR_RESULTS_TYPE, MEASURES_TYPE, TEST_FN_TYPE, SAVEFORMAT_TYPE, SAVEMODE_TYPE, VALIDATE_TYPE
 import pyterrier as pt
 
+BaselineSpec = int | str | Sequence[int | str]
+
+
+def _resolve_baselines(
+        baseline: BaselineSpec | None,
+        names: Sequence[str],
+        n_systems: int,
+) -> List[int] | None:
+    """Normalize ``baseline`` to a list of system indices, or ``None``."""
+    if baseline is None:
+        return None
+
+    if isinstance(baseline, str) or not isinstance(baseline, (list, tuple)):
+        items: Sequence[int | str] = [baseline]  # type: ignore[list-item]
+    else:
+        items = baseline
+
+    if len(items) == 0:
+        raise ValueError("baseline list must not be empty")
+
+    resolved: List[int] = []
+    for item in items:
+        if isinstance(item, str):
+            if item not in names:
+                raise ValueError(f"Unknown baseline '{item}'. Valid options are: {', '.join(names)}")
+            resolved.append(names.index(item))
+        elif type(item) is int:
+            if item < 0 or item >= n_systems:
+                raise ValueError("baseline index %s is out of range for %d systems" % (item, n_systems))
+            resolved.append(item)
+        else:
+            raise TypeError("baseline items must be int or str, not %s" % type(item).__name__)
+
+    if len(set(resolved)) != len(resolved):
+        raise ValueError("baseline list contains duplicate systems")
+    return resolved
+
+
 # perquery: bool, dataframe:true
 @overload
 def Experiment(
-        retr_systems : Union[Sequence[SYSTEM_OR_RESULTS_TYPE], Dict[str, SYSTEM_OR_RESULTS_TYPE]],
+        retr_systems : Sequence[SYSTEM_OR_RESULTS_TYPE] | Dict[str, SYSTEM_OR_RESULTS_TYPE],
         topics : pd.DataFrame,
         qrels : pd.DataFrame,
         eval_metrics : MEASURES_TYPE,
-        names : Optional[Sequence[str]] = None,
-        perquery : Union[Literal[False],Literal[True]] = False,
+        names : Sequence[str] | None = None,
+        perquery : Literal[False] | Literal[True] = False,
         dataframe : Literal[True] = True,
-        batch_size : Optional[int] = None,
+        batch_size : int | None = None,
         filter_by_qrels : bool = False,
         filter_by_topics : bool = True,
-        baseline : Optional[Union[int, str]] = None,
-        test : Union[str,TEST_FN_TYPE] = "t",
-        correction : Optional[str] = None,
+        baseline : BaselineSpec | None = None,
+        test : str | TEST_FN_TYPE = "t",
+        correction : str | None = None,
         correction_alpha : float = 0.05,
-        highlight : Optional[str] = None,
-        round : Optional[Union[int,Dict[str,int]]] = None,
+        highlight : str | None = None,
+        round : int | Dict[str, int] | None = None,
         verbose : Literal['auto', True, False] = 'auto',
         validate : VALIDATE_TYPE = 'warn',
-        save_dir : Optional[str] = None,
+        save_dir : str | None = None,
         save_mode : SAVEMODE_TYPE = 'warn',
         save_format : SAVEFORMAT_TYPE = 'trec',
         precompute_prefix : bool = False,
@@ -43,25 +81,25 @@ def Experiment(
 # perquery: bool, dataframe:False
 @overload
 def Experiment(
-        retr_systems : Union[Sequence[SYSTEM_OR_RESULTS_TYPE], Dict[str, SYSTEM_OR_RESULTS_TYPE]],
+        retr_systems : Sequence[SYSTEM_OR_RESULTS_TYPE] | Dict[str, SYSTEM_OR_RESULTS_TYPE],
         topics : pd.DataFrame,
         qrels : pd.DataFrame,
         eval_metrics : MEASURES_TYPE,
-        names : Optional[Sequence[str]] = None,
-        perquery : Union[Literal[False],Literal[True]] = False,
+        names : Sequence[str] | None = None,
+        perquery : Literal[False] | Literal[True] = False,
         dataframe : Literal[False] = False,
-        batch_size : Optional[int] = None,
+        batch_size : int | None = None,
         filter_by_qrels : bool = False,
         filter_by_topics : bool = True,
-        baseline : Optional[Union[int, str]] = None,
-        test : Union[str,TEST_FN_TYPE] = "t",
-        correction : Optional[str] = None,
+        baseline : BaselineSpec | None = None,
+        test : str | TEST_FN_TYPE = "t",
+        correction : str | None = None,
         correction_alpha : float = 0.05,
-        highlight : Optional[str] = None,
-        round : Optional[Union[int,Dict[str,int]]] = None,
+        highlight : str | None = None,
+        round : int | Dict[str, int] | None = None,
         verbose : Literal['auto', True, False] = 'auto',
         validate : VALIDATE_TYPE = 'warn',
-        save_dir : Optional[str] = None,
+        save_dir : str | None = None,
         save_mode : SAVEMODE_TYPE = 'warn',
         save_format : SAVEFORMAT_TYPE = 'trec',
         precompute_prefix : bool = False,
@@ -72,25 +110,25 @@ def Experiment(
 # perquery: 'both', dataframe:True
 @overload
 def Experiment(
-        retr_systems : Union[Sequence[SYSTEM_OR_RESULTS_TYPE], Dict[str, SYSTEM_OR_RESULTS_TYPE]],
+        retr_systems : Sequence[SYSTEM_OR_RESULTS_TYPE] | Dict[str, SYSTEM_OR_RESULTS_TYPE],
         topics : pd.DataFrame,
         qrels : pd.DataFrame,
         eval_metrics : MEASURES_TYPE,
-        names : Optional[Sequence[str]] = None,
+        names : Sequence[str] | None = None,
         perquery : Literal['both'] = 'both',
         dataframe : Literal[True] = True,
-        batch_size : Optional[int] = None,
+        batch_size : int | None = None,
         filter_by_qrels : bool = False,
         filter_by_topics : bool = True,
-        baseline : Optional[Union[int, str]] = None,
-        test : Union[str,TEST_FN_TYPE] = "t",
-        correction : Optional[str] = None,
+        baseline : BaselineSpec | None = None,
+        test : str | TEST_FN_TYPE = "t",
+        correction : str | None = None,
         correction_alpha : float = 0.05,
-        highlight : Optional[str] = None,
-        round : Optional[Union[int,Dict[str,int]]] = None,
+        highlight : str | None = None,
+        round : int | Dict[str, int] | None = None,
         verbose : Literal['auto', True, False] = 'auto',
         validate : VALIDATE_TYPE = 'warn',
-        save_dir : Optional[str] = None,
+        save_dir : str | None = None,
         save_mode : SAVEMODE_TYPE = 'warn',
         save_format : SAVEFORMAT_TYPE = 'trec',
         precompute_prefix : bool = False,
@@ -101,25 +139,25 @@ def Experiment(
 # perquery: 'both', dataframe:False
 @overload
 def Experiment(
-        retr_systems : Union[Sequence[SYSTEM_OR_RESULTS_TYPE], Dict[str, SYSTEM_OR_RESULTS_TYPE]],
+        retr_systems : Sequence[SYSTEM_OR_RESULTS_TYPE] | Dict[str, SYSTEM_OR_RESULTS_TYPE],
         topics : pd.DataFrame,
         qrels : pd.DataFrame,
         eval_metrics : MEASURES_TYPE,
-        names : Optional[Sequence[str]] = None,
+        names : Sequence[str] | None = None,
         perquery : Literal['both'] = 'both',
         dataframe : Literal[False] = False,
-        batch_size : Optional[int] = None,
+        batch_size : int | None = None,
         filter_by_qrels : bool = False,
         filter_by_topics : bool = True,
-        baseline : Optional[Union[int, str]] = None,
-        test : Union[str,TEST_FN_TYPE] = "t",
-        correction : Optional[str] = None,
+        baseline : BaselineSpec | None = None,
+        test : str | TEST_FN_TYPE = "t",
+        correction : str | None = None,
         correction_alpha : float = 0.05,
-        highlight : Optional[str] = None,
-        round : Optional[Union[int,Dict[str,int]]] = None,
+        highlight : str | None = None,
+        round : int | Dict[str, int] | None = None,
         verbose : Literal['auto', True, False] = 'auto',
         validate : VALIDATE_TYPE = 'warn',
-        save_dir : Optional[str] = None,
+        save_dir : str | None = None,
         save_mode : SAVEMODE_TYPE = 'warn',
         save_format : SAVEFORMAT_TYPE = 'trec',
         precompute_prefix : bool = False,
@@ -128,25 +166,25 @@ def Experiment(
     ...
 
 def Experiment(
-        retr_systems : Union[Sequence[SYSTEM_OR_RESULTS_TYPE], Dict[str, SYSTEM_OR_RESULTS_TYPE]],
+        retr_systems : Sequence[SYSTEM_OR_RESULTS_TYPE] | Dict[str, SYSTEM_OR_RESULTS_TYPE],
         topics : pd.DataFrame,
         qrels : pd.DataFrame,
         eval_metrics : MEASURES_TYPE,
-        names : Optional[Sequence[str]] = None,
-        perquery : Union[bool, Literal['both']] = False,
-        dataframe : Union[Literal[False], Literal[True]] = True,
-        batch_size : Optional[int] = None,
+        names : Sequence[str] | None = None,
+        perquery : bool | Literal['both'] = False,
+        dataframe : Literal[False] | Literal[True] = True,
+        batch_size : int | None = None,
         filter_by_qrels : bool = False,
         filter_by_topics : bool = True,
-        baseline : Optional[Union[int, str]] = None,
-        test : Union[str,TEST_FN_TYPE] = "t",
-        correction : Optional[str] = None,
+        baseline : BaselineSpec | None = None,
+        test : str | TEST_FN_TYPE = "t",
+        correction : str | None = None,
         correction_alpha : float = 0.05,
-        highlight : Optional[str] = None,
-        round : Optional[Union[int,Dict[str,int]]] = None,
+        highlight : str | None = None,
+        round : int | Dict[str, int] | None = None,
         verbose : Literal['auto', True, False] = 'auto',
         validate : VALIDATE_TYPE = 'warn',
-        save_dir : Optional[str] = None,
+        save_dir : str | None = None,
         save_mode : SAVEMODE_TYPE = 'warn',
         save_format : SAVEFORMAT_TYPE = 'trec',
         precompute_prefix : bool = False,
@@ -186,16 +224,21 @@ def Experiment(
     :param save_format: How are result being saved. Defaults to 'trec', which uses ``pt.io.read_results()`` and ``pt.io.write_results()`` for saving system outputs. 
         If TREC results format is insufficient, set ``save_format=pickle``. Alternatively, a tuple of read and write function can be specified, for instance, 
         ``save_format=(pandas.from_csv, pandas.DataFrame.to_csv)``, or even ``save_format=(pandas.from_parquet, pandas.DataFrame.to_parquet)``.
+        When executing transformers in batches with ``save_dir``, only the TREC format is supported.
     :param dataframe: If True return results as a dataframe, else as a dictionary of dictionaries. Default=True.
-    :param baseline: If set to the index of an item of the retr_system list, will calculate the number of queries 
-        improved, degraded and the statistical significance (paired t-test p value) for each measure.
-        When ``retr_systems`` is a dict, baseline can also be a system name (dict key).
+    :param baseline: If set, calculate the number of queries improved, degraded and the statistical
+        significance (paired t-test p value) for each measure against the specified system(s).
+        Accepts an index, a system name, or a list of either. When ``retr_systems`` is a dict,
+        names are the dict keys; otherwise they are the ``names=`` values (or ``str(system)``).
+        A single baseline keeps the existing column names (``map +``, ``map p-value``, …).
+        Multiple baselines suffix comparative columns with `` (vs <name>)``.
         Default=None: If None, no additional columns will be added for each measure.
     :param test: Which significance testing approach to apply. Defaults to "t". Alternatives are "wilcoxon" - not typically used for IR experiments. A Callable can also be passed - it should
         follow the specification of `scipy.stats.ttest_rel() <https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html>`_, 
         i.e. it expect two arrays of numbers, and return an array or tuple, of which the second value will be placed in the p-value column.
     :param correction: Whether any multiple testing correction should be applied. E.g. 'bonferroni', 'holm', 'hs' aka 'holm-sidak'. Default is None.
-        Additional columns are added denoting whether the null hypothesis can be rejected, and the corrected p value. 
+        Additional columns are added denoting whether the null hypothesis can be rejected, and the corrected p value.
+        A single baseline corrects per measurement across systems. Multiple baselines apply correction across baseline comparisons.
         See `statsmodels.stats.multitest.multipletests() <https://www.statsmodels.org/dev/generated/statsmodels.stats.multitest.multipletests.html#statsmodels.stats.multitest.multipletests>`_
         for more information about available testing correction.
     :param correction_alpha: What alpha value for multiple testing correction. Default is 0.05.
@@ -205,7 +248,8 @@ def Experiment(
         Default is None, which is no rounding.
     :param plan: Whether to execute the experiment using a 'linear' or 'tree' execution plan. The linear plan executes each system sequentially, 
         but does not allow for reuse of execution results between different systems. The tree plan identifies common prefixes between pipelines, 
-        and executes each unique prefix only once, allowing for more faster experiments. Default is 'linear'.
+        and executes each unique prefix only once, allowing for faster experiments. Saved results can be used with either plan.
+        Default is 'linear'.
     :param verbose: If True, progress is shown as systems (or systems*batches if batch_size is set) are executed. Default is False, except when ``plan='tree'`` in a notebook, 
         in which case a the tree-execution plan is shown by default.
     :param validate: If set to value other than 'ignore', each transformer is validated against the topics dataframe, to ensure that it produces the expected output columns.
@@ -220,14 +264,8 @@ def Experiment(
     if isinstance(retr_systems, dict):
         names = list(retr_systems.keys())
         retr_systems = list(retr_systems.values())
-        if isinstance(baseline, str):
-            if baseline not in names:
-                raise ValueError(f"Unknown baseline '{baseline}'. Valid options are: {', '.join(names)}")
-            baseline = names.index(baseline)
     elif not isinstance(retr_systems, list):
         raise TypeError("Expected list or dict of transformers for retr_systems, instead received %s" % str(type(retr_systems)))
-    elif isinstance(baseline, str):
-        raise TypeError("baseline should be an int when retr_systems is a list")
     
     if precompute_prefix:
         warn(
@@ -237,7 +275,6 @@ def Experiment(
         raise TypeError("Unknown kwargs: %s" % (str(list(kwargs.keys()))))
 
     if baseline is not None:
-        assert int(baseline) >= 0 and int(baseline) < len(retr_systems)
         assert not perquery
 
     if isinstance(topics, str):
@@ -274,6 +311,40 @@ def Experiment(
         if len(qrels) == 0:
             raise ValueError('There is no overlap between the qids found in the topics and qrels. If this is intentional, set filter_by_topics=False and filter_by_qrels=False.')
 
+    # obtain system names before any pipeline modification so str(system) reflects the original pipeline
+    if names is None:
+        names = [str(system) for system in retr_systems]
+
+    # detect withheld documents (label == -100) and append a filter transformer to each pipeline
+    withheld_mask = qrels["label"] == -100
+    if withheld_mask.any():
+        withheld = qrels.loc[withheld_mask, ["qid", "docno"]].drop_duplicates()
+        num_withheld = len(withheld)
+        num_qids = withheld["qid"].nunique()
+        warn(
+            f"Found {num_withheld} withheld document(s) (label==-100) across {num_qids} query/queries in qrels. "
+            "These documents will be removed from system outputs before evaluation.",
+            stacklevel=2,
+        )
+        # build a MultiIndex of (qid, docno) pairs to exclude for fast vectorised lookup
+        excluded_idx = pd.MultiIndex.from_frame(withheld)
+
+        def _make_withheld_filter(excluded: pd.MultiIndex) -> pt.Transformer:
+            def _filter(res: pd.DataFrame) -> pd.DataFrame:
+                res_idx = pd.MultiIndex.from_arrays([res["qid"], res["docno"]])
+                return res[~res_idx.isin(excluded)]
+            return pt.apply.generic(_filter, label="WithheldDocsFilter")
+
+        withheld_filter = _make_withheld_filter(excluded_idx)
+        retr_systems = [
+            (pt.Transformer.from_df(system) >> withheld_filter)
+            if isinstance(system, pd.DataFrame)
+            else (system >> withheld_filter)
+            for system in retr_systems
+        ]
+        # remove withheld entries from qrels so evaluation metrics are not affected
+        qrels = qrels[~withheld_mask].reset_index(drop=True)
+
     from scipy import stats
     test_fn : TEST_FN_TYPE
     if test == "t":
@@ -284,17 +355,14 @@ def Experiment(
         assert not isinstance(test, str), "Unknown test function name %s" % test
         test_fn = test
     
-    # obtain system names if not specified
-    if names is None:
-        names = [str(system) for system in retr_systems]
-    elif len(names) != len(retr_systems):
+    # validate provided names length (names=None case already handled above)
+    if names is not None and len(names) != len(retr_systems):
         raise ValueError("names should be the same length as retr_systems")
+
+    baseline = _resolve_baselines(baseline, names, len(retr_systems))
 
     # validate save_dir and resulting filenames
     if save_dir is not None:
-        if plan == 'tree':
-            raise ValueError("save_dir is not yet supported for tree execution plan")
-
         if not os.path.exists(save_dir):
             raise ValueError("save_dir %s does not exist" % save_dir)
         if not os.path.isdir(save_dir):
@@ -328,9 +396,6 @@ def Experiment(
         return 'google.colab' in sys.modules or pt.utils._get_notebook() is not None
     
     if plan == 'tree':
-        if save_dir is not None:
-            assert False
-        
         # for tree execution, default verbose to 'notebook' when in a notebook, else 'terminal'
         tverbose : Literal['terminal', 'notebook', False]
         if verbose == 'auto' or verbose is True:
@@ -359,9 +424,9 @@ def Experiment(
         new_agg = renderer.averages(dataframe=True, mrt_needed=mrt_needed)
         new_pq = renderer.perquery(dataframe=True)
 
-        # preserve rows for runs that exist in save_dir but are not part of the current experiment
+        # Retain other runs as text so identifiers like "01" and "NA" survive the round trip.
         if os.path.exists(aggregated_path):
-            old_agg = pd.read_csv(aggregated_path)
+            old_agg = pd.read_csv(aggregated_path, dtype=str, na_filter=False)
             old_cols = set(old_agg.columns)
             new_cols = set(new_agg.columns)
             if old_cols != new_cols:
@@ -377,7 +442,7 @@ def Experiment(
                 new_agg = pd.concat([new_agg, old_agg], ignore_index=True)
 
         if os.path.exists(perquery_path):
-            old_pq = pd.read_csv(perquery_path)
+            old_pq = pd.read_csv(perquery_path, dtype=str, na_filter=False)
             old_pq = old_pq[~old_pq["name"].isin(current_names_set)]
             if not old_pq.empty:
                 new_pq = pd.concat([new_pq, old_pq], ignore_index=True)

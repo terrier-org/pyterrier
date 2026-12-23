@@ -1,4 +1,3 @@
-from typing import Optional
 import os
 import json
 import requests
@@ -9,6 +8,7 @@ from docutils import nodes
 from docutils.parsers.rst import Directive
 from sphinx.domains.std import StandardDomain
 from sphinx.util import logging
+from warnings import warn
 
 logger = logging.getLogger(__name__)
 
@@ -79,19 +79,19 @@ class CiteDirective(Directive):
     def get_citation_id(self) -> str:
         return self.arguments[0]
 
-    def get_citation(self) -> Optional[str]:
+    def get_citation(self) -> str | None:
         return self.options.get('citation')
 
-    def get_link(self) -> Optional[str]:
+    def get_link(self) -> str | None:
         return self.options.get('link')
 
-    def get_bibtex(self) -> Optional[str]:
+    def get_bibtex(self) -> str | None:
         if self.content:
             return '\n'.join(self.content)
         return None
 
 
-_dblp_hosts = ['https://dblp.org', 'https://dblp.uni-trier.de']
+_dblp_hosts = ['http://dblp.macavaney.us/', 'https://dblp.org', 'https://dblp.uni-trier.de']
 
 
 def _dblp_request(url: str):
@@ -140,12 +140,17 @@ class CiteDblpDirective(CiteDirective):
     def get_citation_id(self) -> str:
         return 'dblp:' + self.arguments[0]
 
-    def get_citation(self) -> Optional[str]:
+    def get_citation(self) -> str | None:
         citation = super().get_citation()
         if citation is not None:
             return citation
-        res = bibtexparser.loads(self.bibtex_entry_short).entries[0]
+        try:
+            res = bibtexparser.loads(self.bibtex_entry_short).entries[0]
+        except (KeyError, IndexError):
+            warn("Failed to extract citation information from DBLP entry for ID: " + self.arguments[0])
+            return None
         authors = latex_converter.latex_to_text(res.get('author', ''))
+
         if authors:
             authors = authors.split(' and\n')
             if len(authors) > 2:
@@ -168,14 +173,19 @@ class CiteDblpDirective(CiteDirective):
             citation = f'{authors}. {title}. {year}.'
         return citation
 
-    def get_link(self) -> Optional[str]:
+    def get_link(self) -> str | None:
         link = super().get_link()
         if link is not None:
             return link
+        try:
+            res = bibtexparser.loads(self.bibtex_entry_full).entries[0]
+        except (KeyError, IndexError):
+            warn("Failed to extract citation information from DBLP entry for ID: " + self.arguments[0])
+            return None
         res = bibtexparser.loads(self.bibtex_entry_full).entries[0]
         return latex_converter.latex_to_text(res.get('url', ''))
 
-    def get_bibtex(self) -> Optional[str]:
+    def get_bibtex(self) -> str | None:
         bibtex = super().get_bibtex()
         if bibtex is not None:
             return bibtex
