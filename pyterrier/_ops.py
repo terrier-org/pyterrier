@@ -146,32 +146,38 @@ class Concatenate(Transformer):
     def transform(self, topics_and_res):
         import pandas as pd
         # take the first set as the top of the ranking
-        # copy so that an operand transformer that mutates its input cannot corrupt the frame seen by the other operand
         res1 = self.left.transform(_copy_if_frame(topics_and_res))
-        # identify the lowest score for each query
-        last_scores = res1[['qid', 'score']].groupby('qid').min().rename(columns={"score" : "_lastscore"})
-
         # the right hand side will provide the rest of the ranking
         res2 = self.right.transform(_copy_if_frame(topics_and_res))
 
-        
-        intersection = pd.merge(res1[["qid", "docno"]], res2[["qid", "docno"]].reset_index())
-        remainder = res2.drop(intersection["index"])
+        if len(res1) == 0:
+            rtr = res2.copy()
+        elif len(res2) == 0:
+            rtr = res1.copy()
+        else:
+            # identify the lowest score for each query
+            last_scores = res1[['qid', 'score']].groupby('qid').min().rename(columns={"score" : "_lastscore"})
 
-        # we will append documents from remainder to res1
-        # but we need to offset the score from each remaining document based on the last score in res1
-        # explanation: remainder["score"] - remainder["_firstscore"] - self.epsilon ensures that the
-        # first document in remainder has a score of -epsilon; we then add the score of the last document
-        # from res1
-        first_scores = remainder[['qid', 'score']].groupby('qid').max().rename(columns={"score" : "_firstscore"})
+            intersection = pd.merge(res1[["qid", "docno"]], res2[["qid", "docno"]].reset_index())
+            remainder = res2.drop(intersection["index"])
 
-        remainder = remainder.merge(last_scores, on=["qid"]).merge(first_scores, on=["qid"])
-        remainder["score"] = remainder["score"] - remainder["_firstscore"] + remainder["_lastscore"] - self.epsilon
-        remainder = remainder.drop(columns=["_lastscore",  "_firstscore"])
+            # we will append documents from remainder to res1
+            # but we need to offset the score from each remaining document based on the last score in res1
+            # explanation: remainder["score"] - remainder["_firstscore"] - self.epsilon ensures that the
+            # first document in remainder has a score of -epsilon; we then add the score of the last document
+            # from res1
+            first_scores = remainder[['qid', 'score']].groupby('qid').max().rename(columns={"score" : "_firstscore"})
 
-        # now bring together and re-sort
+            remainder = remainder.merge(last_scores, on=["qid"], how="left").merge(first_scores, on=["qid"])
+            shifted = remainder["score"] - remainder["_firstscore"] + remainder["_lastscore"] - self.epsilon
+            remainder["score"] = shifted.where(remainder["_lastscore"].notna(), remainder["score"])
+            remainder = remainder.drop(columns=["_lastscore",  "_firstscore"])
+
+            # now bring together and re-sort
+            rtr = pd.concat([res1, remainder]) if len(remainder) > 0 else res1.copy()
+
         # this sort should match trec_eval
-        rtr = pd.concat([res1, remainder]).sort_values(by=["qid", "score", "docno"], ascending=[True, False, True]) 
+        rtr = rtr.sort_values(by=["qid", "score", "docno"], ascending=[True, False, True])
 
         # recompute the ranks
         rtr = add_ranks(rtr)
