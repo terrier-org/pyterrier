@@ -20,4 +20,6 @@ def test_kfold_shared_qrels_match_per_fold_qrels():
             train_topics, train_qrels = call.args[2:4]
             expected = pd.concat([q for i, q in enumerate(folds) if i != fold])
             assert set(train_topics.qid) == set(expected.qid)
+            if isinstance(qrels, pd.DataFrame) and "query_id" in qrels:
+                expected = pt.model.to_ir_measures(expected)
             pd.testing.assert_frame_equal(train_qrels.reset_index(drop=True), expected.reset_index(drop=True))
