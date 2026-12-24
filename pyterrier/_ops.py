@@ -125,6 +125,9 @@ class Sum(Transformer):
         both_cols.remove("docno")
         merged = res1.merge(res2, on=["qid", "docno"], suffixes=[None, "_r"], how='outer')
         merged["score"] = merged["score"].fillna(0) + merged["score_r"].fillna(0)
+        # documents retrieved only by the right transformer take the other shared columns (e.g. query) from it
+        for col in both_cols - {"score", "rank"}:
+            merged[col] = merged[col].fillna(merged["%s_r" % col])
         merged = merged.drop(columns=["%s_r" % col for col in both_cols])
         merged = add_ranks(merged)
         return merged
