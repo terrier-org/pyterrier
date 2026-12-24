@@ -287,6 +287,21 @@ class TestOperators(BaseTestCase):
         for bad in bad_columns:
             self.assertFalse(bad in rtr.columns, "column %s in returned dataframe" % bad)
 
+    def test_plus_notoverlap_more_cols(self):
+        mock1 = pt.Transformer.from_df(pd.DataFrame([["q1", "a query", "doc1", 5]], columns=["qid", "query", "docno", "score"]), uniform=True)
+        mock2 = pt.Transformer.from_df(pd.DataFrame([["q1", "a query", "doc1", 10], ["q1", "a query", "doc2", 3]], columns=["qid", "query", "docno", "score"]), uniform=True)
+
+        combined = mock1 + mock2
+        # we dont need an input, as both Identity transformers will return anyway
+        rtr = combined.transform(None)
+
+        self.assertEqual(2, len(rtr))
+        self.assertEqual(["doc1", "doc2"], rtr["docno"].tolist())
+        self.assertEqual([15, 3], rtr["score"].tolist())
+        # doc2 only comes from the right-hand side, but should still have its query
+        self.assertEqual(["a query", "a query"], rtr["query"].tolist())
+        self.assertFalse("query_r" in rtr.columns)
+
     def test_rank_cutoff(self):
         mock1 = pt.Transformer.from_df( pd.DataFrame([["q1", "d2", 0, 5.1], ["q1", "d3", 1, 5.1]], columns=["qid", "docno", "rank", "score"]), uniform=True)
         cutpipe = mock1 % 1
