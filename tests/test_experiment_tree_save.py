@@ -153,3 +153,36 @@ def test_tree_overwrite_preserves_unexecuted_files_on_failure(tmp_path, data):
         pt.Experiment([FailingRetriever(), CountingRetriever()], topics, qrels, ["map"],
                       save_mode="overwrite", **kwargs)
     assert (tmp_path / "second.res.gz").read_bytes() == original_second
+
+
+@pytest.mark.parametrize("plan", ["linear", "tree"])
+@pytest.mark.parametrize("save_format,extension", [
+    ("trec", "res.gz"),
+    ((pd.read_csv, pd.DataFrame.to_csv), "custom"),
+])
+def test_reuse_filters_withheld_documents(tmp_path, plan, save_format, extension):
+    topics = pd.DataFrame({"qid": ["1", "2"], "query": ["one", "two"]})
+    run = pd.DataFrame({
+        "qid": ["1", "1", "2"],
+        "docno": ["12", "11", "12"],
+        "score": [2., 1., 3.],
+        "rank": [0, 1, 0],
+    })
+    # Document 12 is withheld for query 1 but relevant for query 2.
+    qrels = run[["qid", "docno"]].assign(label=[-100, 1, 1])
+    path = tmp_path / f"run.{extension}"
+    if save_format == "trec":
+        pt.io.write_results(run, str(path))
+    else:
+        run.to_csv(path, index=False)
+    original = path.read_bytes()
+    retriever = CountingRetriever()
+
+    with pytest.warns(UserWarning, match="withheld"):
+        result = pt.Experiment([retriever], topics, qrels, ["map"], plan=plan,
+                               names=["run"], save_dir=str(tmp_path), save_mode="reuse",
+                               save_format=save_format, verbose=False, validate="ignore")
+
+    assert retriever.calls == 0
+    assert path.read_bytes() == original
+    assert result.loc[0, "map"] == 1.0

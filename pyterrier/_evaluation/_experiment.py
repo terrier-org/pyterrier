@@ -316,6 +316,7 @@ def Experiment(
         names = [str(system) for system in retr_systems]
 
     # detect withheld documents (label == -100) and append a filter transformer to each pipeline
+    withheld_filter = None
     withheld_mask = qrels["label"] == -100
     if withheld_mask.any():
         withheld = qrels.loc[withheld_mask, ["qid", "docno"]].drop_duplicates()
@@ -404,7 +405,9 @@ def Experiment(
             assert verbose is False
             tverbose = verbose
         
-        tree_execution(renderer, retr_systems, topics, qrels, eval_metrics, names, tverbose, save_dir, save_mode, save_format, batch_size, perquery is not False)
+        tree_execution(renderer, retr_systems, topics, qrels, eval_metrics, names, tverbose,
+                       save_dir, save_mode, save_format, batch_size, perquery is not False,
+                       withheld_filter=withheld_filter)
     else:
         # default verbose to False for linear execution
         lverbose : bool
@@ -412,7 +415,9 @@ def Experiment(
             lverbose = False
         else:
             lverbose = verbose
-        linear_execution(renderer, retr_systems, topics, qrels, eval_metrics, names, precompute_prefix, lverbose, save_dir, save_mode, save_format, batch_size, perquery is not False)
+        linear_execution(renderer, retr_systems, topics, qrels, eval_metrics, names, precompute_prefix,
+                         lverbose, save_dir, save_mode, save_format, batch_size, perquery is not False,
+                         withheld_filter=withheld_filter)
 
 
     if save_dir is not None:

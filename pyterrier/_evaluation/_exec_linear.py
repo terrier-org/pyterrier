@@ -146,7 +146,8 @@ def linear_execution(renderer,retr_systems,
                      save_mode : SAVEMODE_TYPE | None = None,
                      save_format : SAVEFORMAT_TYPE ='trec',
                      batch_size : int | None=None, 
-                     perquery : bool = False):
+                     perquery : bool = False,
+                     withheld_filter: pt.Transformer | None = None):
     
     # split the transformers into a common prefix and individual suffixes, improved efficiency
     precompute_time, execution_topics, execution_retr_systems = _precomputation(retr_systems, topics, precompute_prefix, verbose, batch_size)
@@ -172,6 +173,7 @@ def linear_execution(renderer,retr_systems,
                 batch_size=batch_size, 
                 backfill_qids=all_topic_qids if perquery else None,
                 save_file=save_file,
+                withheld_filter=withheld_filter,
                 save_mode=save_mode,
                 save_format=save_format,
                 pbar=pbar)
