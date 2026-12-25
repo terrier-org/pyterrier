@@ -142,7 +142,8 @@ def _run_and_evaluate(
         save_format : SAVEFORMAT_TYPE = 'trec',
         perquery : bool = False,
         batch_size : int | None = None,
-        backfill_qids : Sequence[str] | None = None):
+        backfill_qids : Sequence[str] | None = None,
+        withheld_filter: pt.Transformer | None = None):
 
     if pbar is None:
         pbar = pt.tqdm(disable=True)
@@ -160,8 +161,10 @@ def _run_and_evaluate(
     res : pd.DataFrame
     # if its a DataFrame, use it as the results
     if isinstance(system, pd.DataFrame):
-        res = system
-        res = coerce_dataframe_types(res)
+        res = coerce_dataframe_types(system)
+        # Reused runs bypass the pipeline filter. Match IDs after restoring their string types.
+        if withheld_filter is not None:
+            res = withheld_filter.transform(res)
         if len(res) == 0:
             if topics is None:
                 raise ValueError("No topics specified, and no results in dataframe")

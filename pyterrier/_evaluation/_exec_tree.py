@@ -268,7 +268,8 @@ def tree_execution(renderer : RenderFromPerQuery,
                     save_mode : SAVEMODE_TYPE | None = None, 
                     save_format : SAVEFORMAT_TYPE = 'trec',
                     batch_size : int | None=None, 
-                    perquery : bool = False):
+                    perquery : bool = False,
+                    withheld_filter: pt.Transformer | None = None):
     
 
     all_topic_qids = topics["qid"].values
@@ -285,6 +286,7 @@ def tree_execution(renderer : RenderFromPerQuery,
             if saved is not None:
                 runtime, measures = _run_and_evaluate(
                     saved, topics, qrels, eval_metrics, perquery=True,
+                    withheld_filter=withheld_filter,
                     backfill_qids=all_topic_qids if perquery else None)
                 renderer.add_metrics(sysid, measures, runtime)
                 continue
