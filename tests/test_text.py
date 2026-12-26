@@ -216,6 +216,23 @@ class TestText(BaseTestCase):
         self.assertEqual("a sample document!", dfoutput["body"][1])
 
 
+    def test_depassager_with_repeated_index(self):
+        passages = pd.DataFrame([
+            ["q1", "doc%p0", "red", 1.0],
+            ["q1", "doc%p1", "orange", 3.0],
+            ["q2", "doc%p0", "blue", 9.0],
+            ["q2", "doc%p1", "green", 4.0],
+        ], columns=["qid", "docno", "body", "score"], index=[0, 1, 0, 1])
+
+        for aggregator, expected in [
+            (pt.text.max_passage(), [["q1", "doc", "orange", 3.0, 0], ["q2", "doc", "blue", 9.0, 0]]),
+            (pt.text.first_passage(), [["q1", "doc", "red", 1.0, 0], ["q2", "doc", "blue", 9.0, 0]]),
+        ]:
+            with self.subTest(aggregator=aggregator):
+                result = aggregator(passages).sort_values("qid")
+                self.assertEqual(expected, result[["qid", "docno", "body", "score", "rank"]].values.tolist())
+        self.assertEqual([0, 1, 0, 1], passages.index.tolist())
+
     def test_depassager(self):
         dfinput = pd.DataFrame([["q1", "a query", "doc1", 1, "title", "body sentence"]], columns=["qid", "query", "docno", "docid", "title", "body"])
         passager = pt.text.sliding(length=1, stride=1)
