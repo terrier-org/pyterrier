@@ -317,6 +317,9 @@ class DePassager(pt.Transformer):
     def transform(self, topics_and_res):
         pt.validate.columns(topics_and_res, includes=['qid', 'docno'] + (['score'] if self.agg != 'first' else []), context=self)
         topics_and_res = topics_and_res.copy()
+        # idxmax and idxmin return index labels, which can repeat across batches.
+        if self.agg in ('max', 'first') and not topics_and_res.index.is_unique:
+            topics_and_res.index = pd.RangeIndex(len(topics_and_res))
         topics_and_res[["olddocno", "pid"]] = topics_and_res.docno.str.split("%p", expand=True) if len(topics_and_res) > 0 else pd.DataFrame(columns=["olddocno", "pid"])
         if self.agg == 'max':
             groups = topics_and_res.groupby(['qid', 'olddocno'])
