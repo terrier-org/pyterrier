@@ -151,8 +151,12 @@ class Concatenate(Transformer):
             # identify the lowest score for each query
             last_scores = res1[['qid', 'score']].groupby('qid').min().rename(columns={"score" : "_lastscore"})
 
-            intersection = pd.merge(res1[["qid", "docno"]], res2[["qid", "docno"]].reset_index())
-            remainder = res2.drop(intersection["index"])
+            # Batch outputs can reuse row labels across queries. Exclude only
+            # the query-document pairs that are already in the first ranking.
+            keys = ["qid", "docno"]
+            left_keys = pd.MultiIndex.from_frame(res1[keys])
+            right_keys = pd.MultiIndex.from_frame(res2[keys])
+            remainder = res2[~right_keys.isin(left_keys)]
 
             # we will append documents from remainder to res1
             # but we need to offset the score from each remaining document based on the last score in res1

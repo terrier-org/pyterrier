@@ -311,6 +311,28 @@ class TestOperators(BaseTestCase):
         self.assertEqual("d1", row2["docno"])
         self.assertEqual(4.9-0.0001, row2["score"])
 
+    def test_concatenate_overlapping_batch_indices(self):
+        columns = ["qid", "docno", "score"]
+        left = pt.Transformer.from_df(
+            pd.DataFrame([["q1", "d1", 3.0], ["q2", "d2", 5.0]], columns=columns),
+            uniform=True,
+        )
+        # Each query batch has its own row numbers. The same document may be
+        # reranked for one query but still belong to the other query's tail.
+        batches = [
+            pd.DataFrame([[qid, "d1", 9.0], [qid, "d2", 8.0]], columns=columns)
+            for qid in ["q1", "q2"]
+        ]
+        for index_name in [None, "position"]:
+            with self.subTest(index_name=index_name):
+                candidates = pd.concat(batches).rename_axis(index_name)
+                right = pt.Transformer.from_df(candidates, uniform=True)
+                result = (left ^ right).transform(None).sort_values(["qid", "rank"])
+                self.assertEqual(result["qid"].tolist(), ["q1", "q1", "q2", "q2"])
+                self.assertEqual(result["docno"].tolist(), ["d1", "d2", "d2", "d1"])
+                self.assertEqual(result["rank"].tolist(), [0, 1, 0, 1])
+                self.assertEqual(result["score"].tolist(), [3.0, 2.9999, 5.0, 4.9999])
+
     def test_concatenate_disjoint_and_empty_queries(self):
         # q1 in both, q2 only in right, q3 only in left
         left = pt.Transformer.from_df(
