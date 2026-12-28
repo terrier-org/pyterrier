@@ -44,7 +44,7 @@ def _precomputation(
             tqdm_args_precompute['total'] = math.ceil((len(topics) / batch_size))
             with pt.tqdm(**tqdm_args_precompute) as pbar:
                 precompute_results : List[pd.DataFrame] = []
-                for r in common_pipe.transform_gen(topics, batch_size=batch_size):
+                for r in common_pipe.transform_gen(topics.copy(), batch_size=batch_size):
                     assert isinstance(r, pd.DataFrame) # keep mypy happy
                     precompute_results.append(r)
                     pbar.update(1)
@@ -54,7 +54,7 @@ def _precomputation(
             tqdm_args_precompute['total'] = 1
             tqdm_args_precompute['unit'] = "prefix pipeline"
             with pt.tqdm(**tqdm_args_precompute) as pbar:
-                execution_topics = common_pipe(topics)
+                execution_topics = common_pipe(topics.copy())
                 pbar.update(1)
 
         endtime = timer()
