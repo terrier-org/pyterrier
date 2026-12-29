@@ -277,16 +277,22 @@ class FeatureUnion(NAryTransformerBase):
             all_results.append( results )
 
     
+        candidate_pairs = set(zip(inputRes.qid, inputRes.docno))
         for i, (m, res) in enumerate(zip(self._transformers, all_results)):
             # IMPORTANT: dont do this BEFORE calling subsequent feature unions
             if "features" not in res.columns:
                 if "score" not in res.columns:
                     raise ValueError("Results from %s did not include either score or features columns, found columns were %s" % (repr(m), str(res.columns)) )
 
-                if len(res) != num_results:
-                    warn(
-                        "Got number of results different expected from %s, expected %d received %d, feature scores for any "
-                        "missing documents be 0, extraneous documents will be removed" % (repr(m), num_results, len(res)))
+                # A scorer can replace a candidate without changing the row count.
+                # Compare query-document pairs, allowing a different result order.
+                if len(res) != num_results or candidate_pairs != set(zip(res.qid, res.docno)):
+                    reason = (
+                        "Got number of results different from expected (%d instead of %d)" % (len(res), num_results)
+                        if len(res) != num_results else "Got different query-document pairs"
+                    )
+                    warn("%s from %s, feature scores for missing documents will be 0, "
+                         "extraneous documents will be removed" % (reason, repr(m)))
                     all_results[i] = res = inputRes[["qid", "docno"]].merge(res, on=["qid", "docno"], how="left")
                     res["score"] = res["score"].fillna(value=0)
 
