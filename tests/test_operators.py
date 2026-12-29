@@ -540,6 +540,23 @@ class TestOperators(BaseTestCase):
             _test_expression(mock12p3)
             assert "Got number of results" in str(w[-1].message)
 
+    def test_feature_union_equal_size_different_candidates(self):
+        columns = ["qid", "docno", "score"]
+        candidates = pd.DataFrame([["q1", "a", 1], ["q2", "b", 2]], columns=columns)
+        scores = pd.DataFrame([["q2", "b", 9], ["q2", "a", 7]], columns=columns)
+        first = pt.Transformer.from_df(candidates, uniform=True)
+        other = pt.Transformer.from_df(scores, uniform=True)
+        with self.assertWarnsRegex(UserWarning, "missing documents"):
+            result = (first ** other).transform(candidates)
+        pd.testing.assert_frame_equal(result[columns], candidates)
+        self.assertEqual([v.tolist() for v in result.features], [[1, 0], [2, 9]])
+
+        reordered = pt.Transformer.from_df(candidates.iloc[::-1], uniform=True)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            result = (first ** reordered).transform(candidates)
+        self.assertEqual([v.tolist() for v in result.features], [[1, 1], [2, 2]])
+
     def test_feature_union_empty(self):
         mock_input = pt.Transformer.from_df(pd.DataFrame([["q1", "a query", "doc1", 5]], columns=["qid", "query", "docno", "score"]))
         mock_f1 = pt.Transformer.from_df(pd.DataFrame([["q1", "a query", "doc1", 10]], columns=["qid", "query", "docno", "score"]))
